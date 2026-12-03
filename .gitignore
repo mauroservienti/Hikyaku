@@ -1,0 +1,9 @@
+.DS_Store
+.idea/
+.vs/
+.vscode/
+bin/
+obj/
+*.user
+.learningtransport/
+node_modules/
