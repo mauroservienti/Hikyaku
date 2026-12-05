@@ -23,6 +23,8 @@ public sealed class HikyakuDbContext(DbContextOptions<HikyakuDbContext> options,
 
     public DbSet<DeliveryLogEntry> DeliveryLog => Set<DeliveryLogEntry>();
 
+    public DbSet<ErrorQueueEntry> ErrorQueueEntries => Set<ErrorQueueEntry>();
+
     /// <summary>
     /// Creates a context on an existing connection, and enlists it in <paramref name="transaction"/> when given.
     /// Handlers pass the outbox's connection and transaction, so their writes commit with the outbox record.
@@ -85,6 +87,12 @@ public sealed class HikyakuDbContext(DbContextOptions<HikyakuDbContext> options,
         {
             entity.ToTable("DeliveryLog");
             entity.Property(e => e.Outcome).HasConversion<string>();
+        });
+
+        modelBuilder.Entity<ErrorQueueEntry>(entity =>
+        {
+            entity.ToTable("ErrorQueueEntries");
+            entity.Property(e => e.Kind).HasConversion<string>();
         });
     }
 
