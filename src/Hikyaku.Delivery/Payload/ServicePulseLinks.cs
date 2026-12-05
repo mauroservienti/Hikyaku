@@ -1,3 +1,5 @@
+using ServiceControl.Contracts;
+
 namespace Hikyaku.Delivery.Payload;
 
 /// <summary>
@@ -18,13 +20,13 @@ public static class ServicePulseLinks
 
         var route = notification.EventType switch
         {
-            "MessageFailed" or "MessageFailureResolvedByRetry" or "MessageFailureResolvedManually" or "MessageEditedAndRetried"
+            nameof(MessageFailed) or nameof(MessageFailureResolvedByRetry) or nameof(MessageFailureResolvedManually) or nameof(MessageEditedAndRetried)
                 when !string.IsNullOrEmpty(notification.FailedMessageId) => $"messages/{Uri.EscapeDataString(notification.FailedMessageId)}",
-            "HeartbeatStopped" or "HeartbeatRestored"
+            nameof(HeartbeatStopped) or nameof(HeartbeatRestored)
                 when !string.IsNullOrEmpty(notification.EndpointName) => $"heartbeats/instances/{Uri.EscapeDataString(notification.EndpointName)}",
-            "CustomCheckFailed" or "CustomCheckSucceeded" => "custom-checks",
-            "FailedMessagesArchived" => "failed-messages/all-deleted-messages",
-            "FailedMessagesUnArchived" => "failed-messages/all-failed-messages",
+            nameof(CustomCheckFailed) or nameof(CustomCheckSucceeded) => "custom-checks",
+            nameof(FailedMessagesArchived) => "failed-messages/all-deleted-messages",
+            nameof(FailedMessagesUnArchived) => "failed-messages/all-failed-messages",
             _ => null,
         };
 

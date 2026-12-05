@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using ServiceControl.Contracts;
 
 namespace Hikyaku.Delivery.Payload;
 
@@ -60,16 +61,16 @@ public static class PayloadRenderer
 
     internal static string Title(Notification notification) => notification.EventType switch
     {
-        "MessageFailed" => $"{notification.MessageType ?? "A message"} failed in {notification.EndpointName ?? "an endpoint"}",
-        "HeartbeatStopped" => $"{Instance(notification)} stopped sending heartbeats",
-        "HeartbeatRestored" => $"{Instance(notification)} is sending heartbeats again",
-        "CustomCheckFailed" => $"Custom check '{notification.CustomCheckId}' failed in {notification.EndpointName ?? "an endpoint"}",
-        "CustomCheckSucceeded" => $"Custom check '{notification.CustomCheckId}' succeeded in {notification.EndpointName ?? "an endpoint"}",
-        "FailedMessagesArchived" => $"{Messages(notification.MessageCount)} archived",
-        "FailedMessagesUnArchived" => $"{Messages(notification.MessageCount)} restored from the archive",
-        "MessageFailureResolvedByRetry" => $"Failed message {notification.FailedMessageId} was resolved by a retry",
-        "MessageFailureResolvedManually" => $"Failed message {notification.FailedMessageId} was marked as resolved",
-        "MessageEditedAndRetried" => $"Failed message {notification.FailedMessageId} was edited and retried",
+        nameof(MessageFailed) => $"{notification.MessageType ?? "A message"} failed in {notification.EndpointName ?? "an endpoint"}",
+        nameof(HeartbeatStopped) => $"{Instance(notification)} stopped sending heartbeats",
+        nameof(HeartbeatRestored) => $"{Instance(notification)} is sending heartbeats again",
+        nameof(CustomCheckFailed) => $"Custom check '{notification.CustomCheckId}' failed in {notification.EndpointName ?? "an endpoint"}",
+        nameof(CustomCheckSucceeded) => $"Custom check '{notification.CustomCheckId}' succeeded in {notification.EndpointName ?? "an endpoint"}",
+        nameof(FailedMessagesArchived) => $"{Messages(notification.MessageCount)} archived",
+        nameof(FailedMessagesUnArchived) => $"{Messages(notification.MessageCount)} restored from the archive",
+        nameof(MessageFailureResolvedByRetry) => $"Failed message {notification.FailedMessageId} was resolved by a retry",
+        nameof(MessageFailureResolvedManually) => $"Failed message {notification.FailedMessageId} was marked as resolved",
+        nameof(MessageEditedAndRetried) => $"Failed message {notification.FailedMessageId} was edited and retried",
         _ => notification.EventType,
     };
 
