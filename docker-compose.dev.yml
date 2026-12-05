@@ -1,5 +1,6 @@
 # Local development dependencies, see docs/design.md section 4.7.
 # Start with: docker compose -f docker-compose.dev.yml up -d
+# SQL Server is opt-in: docker compose -f docker-compose.dev.yml --profile sqlserver up -d
 services:
   postgres:
     image: postgres:18
@@ -12,5 +13,17 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql
 
+  sqlserver:
+    profiles: [sqlserver]
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: Hikyaku_dev1
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+
 volumes:
   postgres-data:
+  sqlserver-data:

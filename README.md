@@ -28,6 +28,13 @@ Requirements: the .NET 10 SDK and Docker.
    dotnet run --project src/Hikyaku -- --setup-and-run
    ```
 
+   To use SQL Server instead, start it, create the database once, and use the `Hikyaku (Learning + SQL Server)` launch profile, or set `HIKYAKU_STORAGETYPE=SQLServer` and its connection string:
+
+   ```shell
+   docker compose -f docker-compose.dev.yml --profile sqlserver up -d
+   docker compose -f docker-compose.dev.yml exec sqlserver /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Hikyaku_dev1 -Q "CREATE DATABASE hikyaku"
+   ```
+
 3. Publish sample ServiceControl events:
 
    ```shell
@@ -45,7 +52,7 @@ Both use the `.learningtransport` folder at the repository root. To receive real
 dotnet test Hikyaku.slnx
 ```
 
-The storage and acceptance tests start PostgreSQL in Docker with Testcontainers, so Docker must be running. The acceptance tests run the built Hikyaku application as a separate process, configured through `HIKYAKU_` environment variables, and check what it delivers to a stub webhook receiver.
+The storage and acceptance tests start PostgreSQL and SQL Server in Docker with Testcontainers, so Docker must be running, and run against both engines. The acceptance tests run the built Hikyaku application as a separate process, configured through `HIKYAKU_` environment variables, and check what it delivers to a stub webhook receiver.
 
 ## Planned v1 scope
 
