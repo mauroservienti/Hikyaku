@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hikyaku.Delivery.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ServiceControl.Contracts" />
+  </ItemGroup>
+
+</Project>
