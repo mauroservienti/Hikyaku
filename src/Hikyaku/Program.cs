@@ -2,6 +2,7 @@ using Hikyaku;
 using Hikyaku.Configuration;
 using Hikyaku.Delivery;
 using Hikyaku.Messaging;
+using Hikyaku.Messaging.ServiceControlEvents;
 using Hikyaku.Storage;
 
 var (mode, remainingArgs) = HostingModeParser.Parse(args);
@@ -15,6 +16,7 @@ builder.Services.AddSingleton(storage);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<NotificationFactory>();
 builder.Services.AddSingleton<HandlerStorage>();
+builder.Services.AddSingleton<StateChangeNotifier>();
 var endpointConfiguration = HikyakuEndpointConfiguration.Create(settings, storage);
 
 if (mode != HostingMode.Run)
