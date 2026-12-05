@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- For the stub receiver, which runs on Kestrel -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      The tests run Hikyaku as a separate process from its own output folder. It isn't copied here, because
+      NServiceBus would then scan the test assemblies too.
+    -->
+    <ProjectReference Include="..\..\src\Hikyaku\Hikyaku.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Hikyaku.Delivery\Hikyaku.Delivery.csproj" />
+    <ProjectReference Include="..\..\src\Hikyaku.Storage\Hikyaku.Storage.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>HikyakuPath</_Parameter1>
+      <_Parameter2>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)..\..\src\Hikyaku\bin\$(Configuration)\$(TargetFramework)\Hikyaku.dll'))</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NServiceBus" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit.Analyzers" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <PackageReference Include="ServiceControl.Contracts" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+  </ItemGroup>
+
+</Project>

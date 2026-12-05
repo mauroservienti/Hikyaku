@@ -1,0 +1,219 @@
+using System.Text;
+using System.Text.Json;
+using Hikyaku.Delivery.Payload;
+using Hikyaku.Storage.Entities;
+using NUnit.Framework;
+using ServiceControl.Contracts;
+
+namespace Hikyaku.AcceptanceTests;
+
+/// <summary>
+/// End-to-end delivery: ServiceControl events in, HTTP requests out, with Hikyaku running as it does in production.
+/// </summary>
+[Parallelizable(ParallelScope.Children)]
+[FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
+public class DeliveryTests
+{
+    const string SigningSecret = "acceptance-signing-secret";
+    const string ApiKey = "acceptance-api-key";
+
+    AcceptanceScenario? scenario;
+
+    [TearDown]
+    public async Task TearDown()
+    {
+        if (scenario is null)
+        {
+            return;
+        }
+
+        try
+        {
+            // Destination URLs and secrets must never be logged, see docs/design.md section 5.4
+            var output = scenario.Hikyaku.Output;
+            Assert.That(output, Does.Not.Contain(scenario.Receiver.BaseAddress.Authority));
+            Assert.That(output, Does.Not.Contain(SigningSecret));
+            Assert.That(output, Does.Not.Contain(ApiKey));
+        }
+        finally
+        {
+            await scenario.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task Delivers_a_failed_message_to_a_webhook()
+    {
+        scenario = await AcceptanceScenario.Start();
+        var url = scenario.Receiver.UrlFor(204);
+        var destinationId = await scenario.AddWebhook(url, ["MessageFailed"], SigningSecret, new Dictionary<string, string> { ["X-Api-Key"] = ApiKey });
+        var failedMessageId = Guid.NewGuid().ToString();
+
+        await scenario.Publish(MessageFailed(failedMessageId));
+
+        var log = await scenario.WaitForDeliveryLog(entries => entries.Count > 0);
+        var request = scenario.Receiver.RequestsTo(url).Single();
+        using var payload = JsonDocument.Parse(request.Body);
+        var root = payload.RootElement;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(log, Has.Count.EqualTo(1));
+            Assert.That(log[0].Outcome, Is.EqualTo(DeliveryOutcome.Delivered));
+            Assert.That(log[0].DestinationId, Is.EqualTo(destinationId));
+            Assert.That(log[0].Attempt, Is.EqualTo(1));
+            Assert.That(log[0].HttpStatus, Is.EqualTo(204));
+
+            Assert.That(request.Headers[DeliveryRequest.IdempotencyKeyHeader], Is.EqualTo(log[0].NotificationId.ToString()));
+            Assert.That(request.Headers["X-Api-Key"], Is.EqualTo(ApiKey));
+            var timestamp = request.Headers[DeliveryRequest.TimestampHeader];
+            Assert.That(request.Headers[DeliveryRequest.SignatureHeader], Is.EqualTo($"v1={DeliveryRequest.Sign(SigningSecret, timestamp, Encoding.UTF8.GetBytes(request.Body))}"));
+
+            Assert.That(root.GetProperty("eventType").GetString(), Is.EqualTo("MessageFailed"));
+            Assert.That(root.GetProperty("notificationId").GetGuid(), Is.EqualTo(log[0].NotificationId));
+            Assert.That(root.GetProperty("failedMessageId").GetString(), Is.EqualTo(failedMessageId));
+            Assert.That(root.GetProperty("endpointName").GetString(), Is.EqualTo("Sales"));
+            Assert.That(root.GetProperty("servicePulseUrl").GetString(), Does.StartWith("https://servicepulse.example.com/"));
+        }
+    }
+
+    [Test]
+    public async Task Notifies_once_when_ServiceControl_resends_an_event()
+    {
+        scenario = await AcceptanceScenario.Start();
+        var url = scenario.Receiver.UrlFor(204);
+        await scenario.AddWebhook(url, ["MessageFailed"]);
+        var failedMessageId = Guid.NewGuid().ToString();
+        var failedAt = DateTime.UtcNow;
+
+        // ServiceControl re-sends a batch after a crash: the same event, more than once
+        await scenario.Publish(MessageFailed(failedMessageId, failedAt), MessageFailed(failedMessageId, failedAt), MessageFailed(failedMessageId, failedAt));
+
+        await scenario.WaitForDeliveryLog(entries => entries.Count > 0);
+        await scenario.WaitUntilIdle();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await scenario.DeliveryLog(), Has.Count.EqualTo(1));
+            Assert.That(scenario.Receiver.RequestsTo(url), Has.Count.EqualTo(1));
+        }
+    }
+
+    [Test]
+    public async Task Sends_events_only_to_destinations_whose_rules_match()
+    {
+        scenario = await AcceptanceScenario.Start();
+        var failures = scenario.Receiver.UrlFor(204, "failures");
+        var heartbeats = scenario.Receiver.UrlFor(204, "heartbeats");
+        var failuresId = await scenario.AddWebhook(failures, ["MessageFailed"]);
+        await scenario.AddWebhook(heartbeats, ["HeartbeatStopped"]);
+
+        await scenario.Publish(MessageFailed(Guid.NewGuid().ToString()));
+
+        var log = await scenario.WaitForDeliveryLog(entries => entries.Count > 0);
+        await scenario.WaitUntilIdle();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(log.Single().DestinationId, Is.EqualTo(failuresId));
+            Assert.That(scenario.Receiver.RequestsTo(failures), Has.Count.EqualTo(1));
+            Assert.That(scenario.Receiver.RequestsTo(heartbeats), Is.Empty);
+        }
+    }
+
+    [Test]
+    public async Task Records_a_rejection_without_retrying()
+    {
+        scenario = await AcceptanceScenario.Start();
+        var url = scenario.Receiver.UrlFor(400);
+        await scenario.AddWebhook(url, ["MessageFailed"]);
+
+        await scenario.Publish(MessageFailed(Guid.NewGuid().ToString()));
+
+        var log = await scenario.WaitForDeliveryLog(entries => entries.Count > 0);
+        await scenario.WaitUntilIdle();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(log.Single().Outcome, Is.EqualTo(DeliveryOutcome.Rejected));
+            Assert.That(log.Single().HttpStatus, Is.EqualTo(400));
+            Assert.That(scenario.Receiver.RequestsTo(url), Has.Count.EqualTo(1));
+            Assert.That(await scenario.ErrorQueueEntries(), Is.Empty);
+        }
+    }
+
+    [Test]
+    public async Task Retries_failing_deliveries_then_moves_them_to_the_error_queue()
+    {
+        scenario = await AcceptanceScenario.Start();
+        var url = scenario.Receiver.UrlFor(503);
+        var destinationId = await scenario.AddWebhook(url, ["MessageFailed"]);
+
+        await scenario.Publish(MessageFailed(Guid.NewGuid().ToString()));
+
+        // The receiver answers with Retry-After: 1, so the five delayed retries take seconds
+        var log = await scenario.WaitForDeliveryLog(entries => entries.Any(entry => entry.Outcome == DeliveryOutcome.Exhausted));
+        var exhausted = log.Single(entry => entry.Outcome == DeliveryOutcome.Exhausted);
+        var requests = scenario.Receiver.RequestsTo(url);
+        var errorQueue = await scenario.ErrorQueueEntries();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exhausted.Attempt, Is.EqualTo(6));
+            Assert.That(exhausted.HttpStatus, Is.EqualTo(503));
+            Assert.That(requests, Has.Count.EqualTo(6));
+            Assert.That(requests.Select(request => request.Headers[DeliveryRequest.IdempotencyKeyHeader]).Distinct(), Is.EquivalentTo(new[] { exhausted.NotificationId.ToString() }));
+
+            Assert.That(errorQueue, Has.Count.EqualTo(1));
+            Assert.That(errorQueue[0].Kind, Is.EqualTo(ErrorQueueEntryKind.Delivery));
+            Assert.That(errorQueue[0].DestinationId, Is.EqualTo(destinationId));
+            Assert.That(errorQueue[0].NotificationId, Is.EqualTo(exhausted.NotificationId));
+        }
+    }
+
+    [Test]
+    public async Task Blocks_deliveries_to_internal_addresses()
+    {
+        scenario = await AcceptanceScenario.Start(allowLoopback: false);
+        var url = scenario.Receiver.UrlFor(204);
+        await scenario.AddWebhook(url, ["MessageFailed"]);
+
+        await scenario.Publish(MessageFailed(Guid.NewGuid().ToString()));
+
+        var log = await scenario.WaitForDeliveryLog(entries => entries.Count > 0);
+        await scenario.WaitUntilIdle();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(log.Single().Outcome, Is.EqualTo(DeliveryOutcome.Blocked));
+            Assert.That(log.Single().ErrorCategory, Is.EqualTo("SsrfGuard"));
+            Assert.That(scenario.Receiver.Requests, Is.Empty);
+        }
+    }
+
+    static MessageFailed MessageFailed(string failedMessageId, DateTime? failedAt = null) => new()
+    {
+        FailedMessageId = failedMessageId,
+        MessageType = "Sales.Messages.PlaceOrder",
+        NumberOfProcessingAttempts = 1,
+        Status = ServiceControl.Contracts.MessageFailed.MessageStatus.Failed,
+        SendingEndpoint = new ServiceControl.Contracts.MessageFailed.Endpoint { Name = "Website", Host = "web-01", HostId = Guid.NewGuid() },
+        ProcessingEndpoint = new ServiceControl.Contracts.MessageFailed.Endpoint { Name = "Sales", Host = "sales-01", HostId = Guid.NewGuid() },
+        FailureDetails = new ServiceControl.Contracts.MessageFailed.FailureInfo
+        {
+            AddressOfFailingEndpoint = "Sales@sales-01",
+            TimeOfFailure = failedAt ?? DateTime.UtcNow,
+            Exception = new ServiceControl.Contracts.MessageFailed.FailureInfo.ExceptionInfo
+            {
+                ExceptionType = "System.TimeoutException",
+                Message = "The database didn't respond in time.",
+            },
+        },
+        MessageDetails = new ServiceControl.Contracts.MessageFailed.Message
+        {
+            MessageId = Guid.NewGuid().ToString(),
+            Headers = [],
+            Body = "{}",
+        },
+    };
+}
