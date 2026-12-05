@@ -84,7 +84,8 @@ public class DeliveryTests
         var url = scenario.Receiver.UrlFor(204);
         await scenario.AddWebhook(url, ["MessageFailed"]);
         var failedMessageId = Guid.NewGuid().ToString();
-        var failedAt = DateTime.UtcNow;
+        // 100 ns precision, like ServiceControl's timestamps, whatever the resolution of this machine's clock
+        var failedAt = new DateTime(DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond + 1_234_567, DateTimeKind.Utc);
 
         // ServiceControl re-sends a batch after a crash: the same event, more than once
         await scenario.Publish(MessageFailed(failedMessageId, failedAt), MessageFailed(failedMessageId, failedAt), MessageFailed(failedMessageId, failedAt));
