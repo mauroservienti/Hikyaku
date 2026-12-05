@@ -6,7 +6,36 @@ It runs as an NServiceBus endpoint on the same transport as ServiceControl and s
 
 ## Status
 
-Design phase. Nothing is built yet. See [docs/design.md](docs/design.md).
+Early development: the endpoint receives ServiceControl events and logs them. See [docs/design.md](docs/design.md) for the design and milestones.
+
+## Local development
+
+Requirements: the .NET 10 SDK and Docker.
+
+1. Start PostgreSQL:
+
+   ```shell
+   docker compose -f docker-compose.dev.yml up -d
+   ```
+
+2. Run Hikyaku on the Learning transport. The `Hikyaku (Learning + PostgreSQL)` launch profile sets the variables below and uses `--setup-and-run`, which creates the schema, the outbox table and the queues before starting:
+
+   ```shell
+   HIKYAKU_TRANSPORTTYPE=LearningTransport \
+   HIKYAKU_INCLUDELEARNINGTRANSPORT=true \
+   HIKYAKU_STORAGETYPE=PostgreSQL \
+   HIKYAKU_DATABASE_CONNECTIONSTRING="Host=localhost;Database=hikyaku;Username=hikyaku;Password=hikyaku" \
+   dotnet run --project src/Hikyaku -- --setup-and-run
+   ```
+
+3. Publish sample ServiceControl events:
+
+   ```shell
+   dotnet run --project tools/Hikyaku.DevPublisher -- all
+   dotnet run --project tools/Hikyaku.DevPublisher -- MessageFailed 5
+   ```
+
+Both use the `.learningtransport` folder at the repository root. To receive real events instead, point a ServiceControl instance running on the Learning transport at the same folder.
 
 ## Planned v1 scope
 
