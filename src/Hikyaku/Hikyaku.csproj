@@ -5,6 +5,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- New installations have no host identifiers to keep, so use the current algorithm from the start -->
+    <RuntimeHostConfigurationOption Include="NServiceBus.Core.Hosting.UseV2DeterministicGuid" Value="true" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Hikyaku.Transports\Hikyaku.Transports.csproj" />
   </ItemGroup>
 

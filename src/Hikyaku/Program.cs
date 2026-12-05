@@ -1,19 +1,45 @@
+using Hikyaku;
 using Hikyaku.Configuration;
 using Hikyaku.Messaging;
 using Hikyaku.Storage;
 
-var builder = WebApplication.CreateBuilder(args);
+var (mode, remainingArgs) = HostingModeParser.Parse(args);
+
+var builder = WebApplication.CreateBuilder(remainingArgs);
 builder.Configuration.AddHikyakuEnvironmentVariables();
 var settings = builder.AddHikyakuSettings();
 
 var storage = new StorageConnectionFactory(settings);
 builder.Services.AddSingleton(storage);
-builder.Services.AddNServiceBusEndpoint(HikyakuEndpointConfiguration.Create(settings, storage));
+var endpointConfiguration = HikyakuEndpointConfiguration.Create(settings, storage);
+
+if (mode != HostingMode.Run)
+{
+    // Setup creates the schema, then the NServiceBus installers create the queues and the outbox table in it.
+    // Only these modes need rights to create queues or change the schema.
+    await DatabaseSchema.CreateIfMissing(storage, settings.Database.Schema, settings.Database.CommandTimeout);
+}
+
+// The two setup modes need different NServiceBus APIs:
+// - AddNServiceBusInstallers runs the installers without ever starting the endpoint, even with
+//   InstallersShutdownBehavior.Continue. That's right for --setup, which must not process any message.
+// - EnableInstallers runs the installers as part of starting the endpoint, which then processes messages.
+//   That's what --setup-and-run needs. It can't serve --setup: the endpoint would start receiving before stopping.
+if (mode == HostingMode.Setup)
+{
+    builder.Services.AddNServiceBusInstallers(options => options.ShutdownBehavior = InstallersShutdownBehavior.StopApplication);
+}
+else if (mode == HostingMode.SetupAndRun)
+{
+    endpointConfiguration.EnableInstallers();
+}
+
+builder.Services.AddNServiceBusEndpoint(endpointConfiguration);
 
 var app = builder.Build();
 
 app.MapGet("/health", () => Results.Ok());
 
-app.Run();
+await app.RunAsync();
 
 public partial class Program;
