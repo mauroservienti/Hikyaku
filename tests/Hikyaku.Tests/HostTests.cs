@@ -12,6 +12,8 @@ public class HostTests
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Hikyaku:TransportType", "LearningTransport");
+            builder.UseSetting("Hikyaku:IncludeLearningTransport", "true");
+            builder.UseSetting("Hikyaku:ConnectionString", Path.Combine(Path.GetTempPath(), "hikyaku-host-tests"));
             builder.UseSetting("Hikyaku:StorageType", "PostgreSQL");
             builder.UseSetting("Hikyaku:Database:ConnectionString", "Host=localhost");
         });

@@ -26,7 +26,7 @@ public class HikyakuSettingsTests
             Assert.That(settings.ServiceControlErrorQueue, Is.EqualTo("error"));
             Assert.That(settings.MaximumConcurrencyLevel, Is.EqualTo(4));
             Assert.That(settings.IncludeLearningTransport, Is.False);
-            Assert.That(settings.StorageType, Is.EqualTo(StorageType.PostgreSQL));
+            Assert.That(settings.StorageType, Is.EqualTo(DatabaseEngine.PostgreSQL));
             Assert.That(settings.Database.Schema, Is.EqualTo("hikyaku"));
             Assert.That(settings.Database.CommandTimeout, Is.EqualTo(30));
             Assert.That(settings.Outbox.DeduplicationWindow, Is.EqualTo(TimeSpan.FromDays(7)));

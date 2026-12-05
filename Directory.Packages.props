@@ -2,6 +2,14 @@
 
   <ItemGroup Label="NServiceBus">
     <PackageVersion Include="NServiceBus" Version="10.2.10" />
+    <PackageVersion Include="NServiceBus.Persistence.Sql" Version="9.1.1" />
+    <PackageVersion Include="NServiceBus.Testing" Version="11.0.0" />
+    <PackageVersion Include="ServiceControl.Contracts" Version="5.1.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Storage">
+    <PackageVersion Include="Microsoft.Data.SqlClient" Version="7.1.2" />
+    <PackageVersion Include="Npgsql" Version="10.0.4" />
   </ItemGroup>
 
   <ItemGroup Label="Tests">

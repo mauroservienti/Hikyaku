@@ -1,0 +1,60 @@
+using Hikyaku.Configuration;
+using Hikyaku.Storage;
+using Hikyaku.Transports;
+using NpgsqlTypes;
+using Npgsql;
+
+namespace Hikyaku.Messaging;
+
+/// <summary>
+/// Builds the NServiceBus endpoint configuration, see docs/design.md section 4.5.
+/// </summary>
+static class HikyakuEndpointConfiguration
+{
+    public const string ContractsNamespace = "ServiceControl.Contracts";
+
+    public static EndpointConfiguration Create(HikyakuSettings settings, StorageConnectionFactory storage)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(storage);
+
+        ErrorQueueGuard.Validate(settings.ErrorQueue, settings.EndpointName, [settings.ServiceControlErrorQueue]);
+
+        var endpointConfiguration = new EndpointConfiguration(settings.EndpointName);
+
+        var transport = TransportFactory.Create(new TransportOptions(settings.TransportType, settings.ConnectionString, settings.IncludeLearningTransport));
+        transport.TransportTransactionMode = TransportTransactionMode.ReceiveOnly; // required by the outbox
+        endpointConfiguration.UseTransport(transport);
+
+        // ServiceControl publishes its integration events as JSON, and they don't implement IEvent
+        endpointConfiguration.UseSerialization<SystemJsonSerializer>();
+        endpointConfiguration.Conventions().DefiningEventsAs(IsEvent);
+
+        endpointConfiguration.SendFailedMessagesTo(settings.ErrorQueue);
+        endpointConfiguration.LimitMessageProcessingConcurrencyTo(settings.MaximumConcurrencyLevel);
+        // No auditing: processing these events must not show up in ServiceControl audit data
+
+        var persistence = endpointConfiguration.UsePersistence<SqlPersistence>();
+        if (storage.StorageType == DatabaseEngine.PostgreSQL)
+        {
+            var dialect = persistence.SqlDialect<SqlDialect.PostgreSql>();
+            dialect.Schema(settings.Database.Schema);
+            dialect.JsonBParameterModifier(parameter => ((NpgsqlParameter)parameter).NpgsqlDbType = NpgsqlDbType.Jsonb);
+        }
+        else
+        {
+            var dialect = persistence.SqlDialect<SqlDialect.MsSqlServer>();
+            dialect.Schema(settings.Database.Schema);
+        }
+
+        persistence.ConnectionBuilder(storage.CreateConnection);
+
+        var outbox = endpointConfiguration.EnableOutbox();
+        outbox.KeepDeduplicationDataFor(settings.Outbox.DeduplicationWindow);
+
+        return endpointConfiguration;
+    }
+
+    internal static bool IsEvent(Type type) =>
+        typeof(IEvent).IsAssignableFrom(type) || (type.Namespace?.StartsWith(ContractsNamespace, StringComparison.Ordinal) ?? false);
+}

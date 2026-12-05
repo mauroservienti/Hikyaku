@@ -30,7 +30,7 @@ public sealed class HikyakuSettings
     public int MaximumConcurrencyLevel { get; set; } = 4;
 
     [Required]
-    public StorageType? StorageType { get; set; }
+    public DatabaseEngine? StorageType { get; set; }
 
     [ValidateObjectMembers]
     public DatabaseSettings Database { get; set; } = new();
@@ -39,7 +39,7 @@ public sealed class HikyakuSettings
     public OutboxSettings Outbox { get; set; } = new();
 }
 
-public enum StorageType
+public enum DatabaseEngine
 {
     SQLServer,
     PostgreSQL,
