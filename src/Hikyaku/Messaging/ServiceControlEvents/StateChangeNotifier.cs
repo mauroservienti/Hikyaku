@@ -5,10 +5,10 @@ namespace Hikyaku.Messaging.ServiceControlEvents;
 
 /// <summary>
 /// What every ServiceControl event handler does once it has normalized its event: skip re-sent duplicates by comparing
-/// with the subject's last notified state (docs/design.md section 3.3), and notify state changes. Fan-out to
-/// destinations comes next.
+/// with the subject's last notified state (docs/design.md section 3.3), and fan each state change out as one
+/// <see cref="ForwardNotification"/> per matching destination, in the same outbox transaction as the state change.
 /// </summary>
-sealed partial class StateChangeNotifier(HandlerStorage storage, TimeProvider timeProvider, ILogger<StateChangeNotifier> logger)
+sealed partial class StateChangeNotifier(HandlerStorage storage, RuleCache rules, TimeProvider timeProvider, ILogger<StateChangeNotifier> logger)
 {
     /// <param name="subject">The failed message, endpoint or custom check. Without one there's no state to compare with, so the event is notified.</param>
     /// <param name="isChange">Checks the subject's state and records the new one when it changed.</param>
@@ -28,7 +28,7 @@ sealed partial class StateChangeNotifier(HandlerStorage storage, TimeProvider ti
             }
         }
 
-        Notify(notification);
+        await Notify(context, notification).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -50,14 +50,23 @@ sealed partial class StateChangeNotifier(HandlerStorage storage, TimeProvider ti
             return;
         }
 
-        Notify(notification with { MessageCount = changed });
+        await Notify(context, notification with { MessageCount = changed }).ConfigureAwait(false);
     }
 
-    void Notify(Notification notification) =>
-        LogNotify(logger, notification.EventType, notification.NotificationId, notification.FailedMessageId ?? notification.CustomCheckId ?? notification.EndpointName);
+    async Task Notify(IMessageHandlerContext context, Notification notification)
+    {
+        var destinations = RuleMatcher.Match(notification, await rules.Get(context.CancellationToken).ConfigureAwait(false));
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "{EventType} for {Subject} is a state change, notification {NotificationId}")]
-    static partial void LogNotify(ILogger logger, string eventType, Guid notificationId, string? subject);
+        foreach (var destinationId in destinations)
+        {
+            await context.SendLocal(new ForwardNotification { DestinationId = destinationId, Notification = notification }).ConfigureAwait(false);
+        }
+
+        LogNotify(logger, notification.EventType, notification.FailedMessageId ?? notification.CustomCheckId ?? notification.EndpointName, notification.NotificationId, destinations.Count);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{EventType} for {Subject} is a state change: notification {NotificationId} goes to {DestinationCount} destinations")]
+    static partial void LogNotify(ILogger logger, string eventType, string? subject, Guid notificationId, int destinationCount);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "{EventType} for {Subject} matches the last notified state, skipped")]
     static partial void LogDuplicate(ILogger logger, string eventType, string? subject);

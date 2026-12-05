@@ -17,6 +17,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<NotificationFactory>();
 builder.Services.AddSingleton<HandlerStorage>();
 builder.Services.AddSingleton<StateChangeNotifier>();
+builder.Services.AddSingleton<RuleCache>();
 var endpointConfiguration = HikyakuEndpointConfiguration.Create(settings, storage);
 
 if (mode != HostingMode.Run)
