@@ -9,7 +9,12 @@ public class HostTests
     [Test]
     public async Task Health_endpoint_returns_ok()
     {
-        await using var factory = new WebApplicationFactory<Program>();
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Hikyaku:TransportType", "LearningTransport");
+            builder.UseSetting("Hikyaku:StorageType", "PostgreSQL");
+            builder.UseSetting("Hikyaku:Database:ConnectionString", "Host=localhost");
+        });
         using var client = factory.CreateClient();
 
         using var response = await client.GetAsync(new Uri("/health", UriKind.Relative));
