@@ -10,6 +10,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Hikyaku.Delivery\Hikyaku.Delivery.csproj" />
     <ProjectReference Include="..\Hikyaku.Storage\Hikyaku.Storage.csproj" />
     <ProjectReference Include="..\Hikyaku.Transports\Hikyaku.Transports.csproj" />
   </ItemGroup>

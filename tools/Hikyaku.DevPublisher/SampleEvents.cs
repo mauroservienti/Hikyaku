@@ -15,15 +15,15 @@ static class SampleEvents
             EndpointName = "Sales",
             Host = "sales-01",
             HostId = HostId,
-            LastReceivedAt = DateTime.UtcNow.AddMinutes(-2),
-            DetectedAt = DateTime.UtcNow,
+            LastReceivedAt = Now.AddMinutes(-2),
+            DetectedAt = Now,
         },
         [nameof(HeartbeatRestored)] = () => new HeartbeatRestored
         {
             EndpointName = "Sales",
             Host = "sales-01",
             HostId = HostId,
-            RestoredAt = DateTime.UtcNow,
+            RestoredAt = Now.AddMinutes(1),
         },
         [nameof(CustomCheckFailed)] = () => new CustomCheckFailed
         {
@@ -33,7 +33,7 @@ static class SampleEvents
             EndpointName = "Billing",
             Host = "billing-01",
             HostId = HostId,
-            FailedAt = DateTime.UtcNow,
+            FailedAt = Now,
         },
         [nameof(CustomCheckSucceeded)] = () => new CustomCheckSucceeded
         {
@@ -42,7 +42,7 @@ static class SampleEvents
             EndpointName = "Billing",
             Host = "billing-01",
             HostId = HostId,
-            SucceededAt = DateTime.UtcNow,
+            SucceededAt = Now.AddMinutes(1),
         },
         [nameof(FailedMessagesArchived)] = () => new FailedMessagesArchived { FailedMessagesIds = [FailedMessageId, Guid.NewGuid().ToString()] },
         [nameof(FailedMessagesUnArchived)] = () => new FailedMessagesUnArchived { FailedMessagesIds = [FailedMessageId] },
@@ -50,6 +50,10 @@ static class SampleEvents
         [nameof(MessageFailureResolvedManually)] = () => new MessageFailureResolvedManually { FailedMessageId = FailedMessageId },
         [nameof(MessageEditedAndRetried)] = () => new MessageEditedAndRetried { FailedMessageId = FailedMessageId },
     };
+
+    // One timestamp per run: publishing the same event twice in a run simulates ServiceControl re-sending a batch,
+    // which Hikyaku must skip. Separate runs produce newer events.
+    static readonly DateTime Now = DateTime.UtcNow;
 
     // A stable failed message ID, so lifecycle events refer to the same failure
     const string FailedMessageId = "6e0d8b56-6b1c-4c7f-9a1a-2f4c8e3f9b10";
@@ -66,7 +70,7 @@ static class SampleEvents
         FailureDetails = new ServiceControl.Contracts.MessageFailed.FailureInfo
         {
             AddressOfFailingEndpoint = "Sales@sales-01",
-            TimeOfFailure = DateTime.UtcNow,
+            TimeOfFailure = Now,
             Exception = new ServiceControl.Contracts.MessageFailed.FailureInfo.ExceptionInfo
             {
                 ExceptionType = "System.TimeoutException",
