@@ -1,7 +1,7 @@
 # Hikyaku: design
 
 Status: draft, v1 scope
-Last updated: 2026-12-03
+Last updated: 2026-12-05
 
 Hikyaku (飛脚, the Edo-period courier) is a standalone tool that subscribes to the integration events ServiceControl publishes and forwards them to external services such as Zapier. Administrators configure where events go through a web UI.
 
@@ -23,7 +23,8 @@ Hikyaku (飛脚, the Edo-period courier) is a standalone tool that subscribes to
 - Connecting to more than one transport or ServiceControl instance from a single Hikyaku instance.
 - Forwarding message bodies or headers.
 - Storing delivered payloads (the delivery history keeps metadata only).
-- Digest notifications, Slack/Teams/email destinations, payload templating.
+- Slack/Teams/email destinations, payload templating.
+- Digests and other rule types beyond the filters in 6.2. They're being discussed separately (section 12).
 - ServicePulse links for versions before 2.0.
 - Replaying exhausted deliveries. The UI lists them; they stay in `hikyaku.error`.
 - Running more than one Hikyaku instance against the same storage (scale-out).
@@ -53,6 +54,7 @@ Facts that shape the design:
 - **Events are sent in batches, and duplicates are expected.** ServiceControl stores a dispatch request per event, then a background loop publishes them in batches and deletes the requests afterwards. If the process stops partway through a batch, or the delete fails, the whole batch is published again. Every publish gets a **new NServiceBus message ID**, so subscribers can't detect re-sends by message ID (section 3.3).
 - **Some events can be lost.** If a single `Publish` call fails, ServiceControl logs "Failed dispatching external integration event", raises an `ExternalIntegrationEventFailedToBePublished` event (visible in ServicePulse), and drops that event without retrying. Hikyaku can't detect this.
 - **`MessageFailed` is rebuilt when it's published.** The dispatch request holds only the failed message ID. The event is built from the failed message's **latest** processing attempt at publish time, so a re-send can show a newer failure than the original. All other events are built from data stored with the request.
+- **Bulk operations in ServicePulse produce one event per message.** Marking pending retries as resolved publishes one `MessageFailureResolvedManually` per message. Retrying a group publishes one `MessageFailureResolvedByRetry` per message that succeeds, and one new `MessageFailed` per message that fails again. Only archiving and unarchiving are batched, as one event with a list of IDs. A single click can produce thousands of events, so rate limiting (3.5) is the v1 guard and the rules discussion (section 12) has to account for it.
 - **The subscriber needs its own error queue.** If it shares ServiceControl's error queue, a failure to process `MessageFailed` creates a new `MessageFailed` and the loop never ends.
 - **Subscribers must be decommissioned properly.** Otherwise subscription-based transports keep trying to deliver to them.
 
@@ -211,7 +213,7 @@ Mechanics:
 - **Notification ID.** The event handler gives each notification a random `NotificationId`. It's stored in the outgoing messages, so delivery retries and outbox redeliveries keep it. It's sent as the `Idempotency-Key` header and as `notificationId` in the payload.
 - **The delivery handler does no state checks.** Its only duplicates are transport redeliveries of the same `ForwardNotification`, which its outbox drops. Fan-out messages use normal NServiceBus message IDs.
 - **Test sends** bypass the event handler and the subject state.
-- **Deliveries that end in `hikyaku.error` leave no outbox record,** because their transaction never committed. That's correct: a later redelivery of one of them is a new attempt.
+- **Deliveries that end in `hikyaku.error` leave no outbox record,** because their transaction never committed. That's correct: a later redelivery of one of them is a new attempt. They're recorded separately and shown on the health page (3.6).
 
 #### What the outbox can't cover
 
@@ -237,18 +239,54 @@ The delivery handler uses a custom recoverability policy:
 - **A retry rolls back everything,** so failed attempts leave nothing in the delivery log. Each retry is logged and counted in metrics instead.
 - **`Exhausted`** is written in its own transaction by a `MessageSentToErrorQueue` notification, because the handler's transaction has rolled back by then.
 
-`hikyaku.error` is deliberately **not** ServiceControl's error queue (see section 2). The UI lists exhausted deliveries. Replaying them is out of scope for v1 (section 1).
+`hikyaku.error` is deliberately **not** ServiceControl's error queue (see section 2 and the guard in 4.2). Exhausted deliveries are listed in the UI (3.6). Replaying them is out of scope for v1 (section 1).
 
-### 3.5 Rate limiting
+### 3.5 Rate limiting and throttling
 
-Each destination has an optional limit: at most N deliveries per window, e.g. 20 per 10 minutes. Over the limit, deliveries are recorded as `Suppressed` instead of sent. The first delivery after the window reopens includes a `suppressedCount` field.
+Each destination has an optional limit: at most N deliveries per window, e.g. 20 per 10 minutes. What happens over the limit depends on the destination's **limit mode**:
+
+| Mode | Over the limit | Use it when |
+| --- | --- | --- |
+| `Suppress` (default for Zapier) | The delivery is recorded as `Suppressed` and not sent. The first delivery after the window reopens includes a `suppressedCount` field. | Cost matters more than completeness, e.g. Zapier tasks billed per run |
+| `Throttle` (default for webhooks) | The delivery is deferred and sent when the limit allows. Nothing is dropped unless the backlog exceeds `MaxDelay`. | Every notification matters, or the receiver enforces its own rate limit |
+
+Throttling works like consumer-side throttling on Azure Service Bus or SQS, but per destination instead of per queue:
+
+- **Deferral is a delayed message, not a retry.** When the counter shows the window is full, the handler doesn't call the destination. It sends the same `ForwardNotification` back to its own queue with delayed delivery (`DelayDeliveryWith`) until the next window opens, plus random jitter within that window, and completes. This is a send in the outbox transaction, so it keeps the no-writes-before-HTTP rule (3.3) and doesn't count against the retry schedule (3.4).
+- **On arrival it checks again.** If the window is full again, because other deferred deliveries took the slots, it defers again. The jitter spreads deferred deliveries across the window, so they don't all wake at once.
+- **Bounded backlog:** each `ForwardNotification` carries the time it was first deferred. Once a delivery has waited longer than the destination's `MaxDelay` (default 24 hours), it's recorded as `Suppressed`, so a runaway storm can't keep a backlog growing forever. Its count goes into the next delivery's `suppressedCount`.
+- **Order isn't preserved** across deferrals. Each payload carries `occurredAt`, so receivers can sort.
+- **Receiver-side limits:** a `429` with `Retry-After` is honoured as a delayed retry (3.4) in both modes. Throttling avoids reaching that point.
+- **Transport support:** every v1 transport supports delayed delivery. On RabbitMQ it needs the delayed-delivery infrastructure that setup mode creates (4.4).
+
+Counters, shared by both modes:
 
 - **Where the counters live:** a database table, one row per destination and window.
 - **When they're checked and updated:** the handler reads the counter without locking before the HTTP call. After the call, it increments the counter with an atomic `UPDATE`, in the outbox transaction.
-- **Concurrent deliveries can overshoot the limit slightly.** This is a cost guard, not a hard quota, so that's acceptable.
+- **Concurrent deliveries can overshoot the limit slightly.** The limit is a guard, not an exact quota, so that's acceptable. A destination that needs a strict limit should also return `429`.
 - **Ready for more instances later:** counters in a shared database work with more than one instance, so they don't block scale-out after v1.
 
-Digest mode, which aggregates a window into one summary, is v2.
+The delivery log records each deferral as `Throttled`, so the health page (7.1) can show how many deliveries are waiting per destination.
+
+Digests, which aggregate a window into one summary, are part of the rules discussion (section 12).
+
+### 3.6 Messages in `hikyaku.error`
+
+Anything that ends in `hikyaku.error` must be visible without access to the broker. Two kinds of messages can end up there:
+
+- **Deliveries** (`ForwardNotification`) that exhausted their retries.
+- **ServiceControl events** whose handler failed every retry, e.g. because the database was unreachable for a long time. No notification was created for them, so no delivery record exists.
+
+A `MessageSentToErrorQueue` recoverability notification records both kinds in an `ErrorQueueEntry` table, in its own transaction:
+
+- message ID, kind (`delivery` or `event`), message type, time moved;
+- for deliveries: destination, `NotificationId`, and the delivery is marked `Exhausted` in the delivery log;
+- for events: the ServiceControl event type and subject (failed message ID, endpoint, or custom check);
+- exception type and message, passed through the same redaction as logs (5.4).
+
+The entries are shown on the health page (7.1). While any entry is unacknowledged, the health status is `Degraded`. A `writer` or `admin` can acknowledge entries after dealing with them. Acknowledging hides an entry; it doesn't touch the queue. Acknowledged entries are removed after `DeliveryLog.Retention` (4.7).
+
+If recording the entry fails too, e.g. because the database is down, the failure is logged at error level and counted in the `hikyaku.error_queue.unrecorded` metric. The health page then already shows the database as unhealthy.
 
 ## 4. Transport and storage configuration
 
@@ -256,11 +294,12 @@ Digest mode, which aggregates a window into one summary, is v2.
 
 1. **Use ServiceControl's names and values.** Admins copy the `TransportType` and connection string from the ServiceControl Error instance. Hikyaku understands the same values and the same ServiceControl-specific connection string options ([docs](https://docs.particular.net/servicecontrol/transports)). This also guarantees a matching topology: RabbitMQ routing, the Azure Service Bus topic layout, the SQL subscription table.
 2. **Transport settings come from configuration only.** That means environment variables, `appsettings.json`, or a mounted secret file, never the UI or the database. The endpoint can't depend on its own database for startup, and the connection string never reaches a browser. The UI shows the transport type and connection health only.
-3. **Hikyaku doesn't create queues or tables in normal operation.** Like ServiceControl containers, it has a **setup mode** (`--setup`). Setup mode creates queues and transport infrastructure, the outbox table and Hikyaku's tables (EF Core migrations), then exits. Normal runs need only send/receive/subscribe rights on the transport and data read/write rights on the database.
+3. **Hikyaku doesn't create queues or tables in normal operation.** Like ServiceControl containers, it has a **setup mode** (`--setup`). Setup mode creates queues and transport infrastructure, the outbox table and Hikyaku's tables (EF Core migrations), then exits. Normal runs need only send/receive/subscribe rights on the transport and data read/write rights on the database. Deployments that don't want a separate setup step can use `--setup-and-run`, as with ServiceControl (section 9).
+4. **Hikyaku reports its own health.** Transport, database, ServiceControl events and deliveries are checked continuously and shown on a health page (7.1), not only in logs.
 
 ### 4.2 Settings
 
-All settings can be supplied as environment variables (`HIKYAKU_` prefix, `_` separators) or in `appsettings.json` (`Hikyaku:` section).
+All settings can be supplied as environment variables (`HIKYAKU_` prefix, `_` separators) or in `appsettings.json` (`Hikyaku:` section). Any environment variable can instead be read from a file by adding a `_FILE` suffix, e.g. `HIKYAKU_CONNECTIONSTRING_FILE=/run/secrets/transport`, for Docker and Kubernetes secrets.
 
 | Setting | Env var | Default | Notes |
 | --- | --- | --- | --- |
@@ -268,10 +307,19 @@ All settings can be supplied as environment variables (`HIKYAKU_` prefix, `_` se
 | `ConnectionString` | `HIKYAKU_CONNECTIONSTRING` | none (required, except Learning) | Same format as ServiceControl |
 | `IncludeLearningTransport` | `HIKYAKU_INCLUDELEARNINGTRANSPORT` | `false` | Must be `true` to use `LearningTransport`, see 4.3 |
 | `EndpointName` | `HIKYAKU_ENDPOINTNAME` | `Hikyaku` | Input queue name. Change it to run several Hikyaku instances on one broker |
-| `ErrorQueue` | `HIKYAKU_ERRORQUEUE` | `hikyaku.error` | Must not be the ServiceControl error queue; startup fails if it equals `ServiceControlErrorQueue` |
-| `ServiceControlErrorQueue` | `HIKYAKU_SERVICECONTROLERRORQUEUE` | `error` | Only used for the check above |
-| `ServiceControlInstanceName` | `HIKYAKU_SERVICECONTROLINSTANCENAME` | `Particular.ServiceControl` | Publisher address, for future subscription-based transports |
+| `ErrorQueue` | `HIKYAKU_ERRORQUEUE` | `hikyaku.error` | Must not be a ServiceControl error queue, see the guard below |
+| `ServiceControlErrorQueue` | `HIKYAKU_SERVICECONTROLERRORQUEUE` | `error` | Fallback for the guard when `ServiceControl.Url` isn't set or can't be reached |
 | `MaximumConcurrencyLevel` | `HIKYAKU_MAXIMUMCONCURRENCYLEVEL` | `4` | |
+| `Health.NoEventsWarningAfter` | `HIKYAKU_HEALTH_NOEVENTSWARNINGAFTER` | `1.00:00:00` | See 7.1 |
+| `Health.ConsecutiveFailuresWarning` | `HIKYAKU_HEALTH_CONSECUTIVEFAILURESWARNING` | `5` | See 7.1 |
+
+#### Error queue guard
+
+If Hikyaku's failures land in ServiceControl's error queue, every failure to process a `MessageFailed` creates a new `MessageFailed`, and the loop never ends (section 2). Documentation alone isn't enough, so Hikyaku checks in three ways:
+
+1. **At startup, against ServiceControl's real settings.** When `ServiceControl.Url` is set (5.2), Hikyaku reads `GET {ServiceControl.Url}/api/configuration`. That endpoint is anonymous and returns ServiceControl's `transport.error_queue` and `transport.error_log_queue`. Startup fails if `ErrorQueue` matches either of them, or Hikyaku's own input queue. Names are compared case-insensitively, after the same transport-specific name conversion the transport applies.
+2. **Fallback.** Without `ServiceControl.Url`, or when ServiceControl can't be reached at startup, the check uses `ServiceControlErrorQueue` and logs a warning that it couldn't verify the real value. The health page repeats the check once ServiceControl is reachable.
+3. **At runtime, as a tripwire.** If a `MessageFailed` arrives whose `ProcessingEndpoint` is Hikyaku's own endpoint name, ServiceControl is ingesting Hikyaku's failures. Hikyaku then doesn't forward that event, which breaks the loop, and the health status becomes `Unhealthy` with an explanation. This catches cases the name check can't, such as a broker-level forward from `hikyaku.error` to `error`.
 
 ### 4.3 Supported transports in v1
 
@@ -291,9 +339,36 @@ Hikyaku follows ServiceControl's approach. ServiceControl uses the same `Learnin
 - **`RestrictPayloadSize = false`,** as in ServiceControl.
 - **Full local loop:** point Hikyaku, the DevPublisher, and a ServiceControl instance running on the Learning transport (e.g. the Platform Sample) at the same directory. Hikyaku then receives real ServiceControl events without a broker.
 
-In v1 every transport supports publish/subscribe natively, so no publisher registration is needed. `ServiceControlInstanceName` is kept for when subscription-based transports are added.
+#### Native and subscription-based publish/subscribe
+
+Every v1 transport subscribes natively, so no publisher registration is needed. Among the transports ServiceControl supports:
+
+- **MSMQ** is the only one that is purely subscription-based (message-driven): the subscriber sends a subscription message to the publisher's queue. ServiceControl supports it only on Windows.
+- **SQL Server, Azure Storage Queues and Amazon SQS** run ServiceControl's publisher in message-driven compatibility mode. ServiceControl publishes natively, and also to any subscriber that registered the old way. Hikyaku always subscribes natively on them.
+- The others, including **PostgreSQL** and **IBM MQ**, are native only.
+
+So the only future transport that needs publisher registration is MSMQ, which also needs Windows. The `ServiceControlInstanceName` setting is therefore dropped from v1 and comes back only if MSMQ support is added.
+
+#### Transport factory
 
 A `TransportFactory` maps `TransportType` to a configured `TransportDefinition`. Each transport has a `ConnectionStringParser` that removes the ServiceControl-specific options before passing the rest to the transport.
+
+#### Reusing ServiceControl's transport code
+
+The goal is guaranteed parity with ServiceControl's transport names, connection-string options and topology. ServiceControl keeps this code in `src/ServiceControl.Transports*`: one `TransportCustomization` per transport, a `transport.manifest` with names and aliases, and parsing helpers. Referencing those classes directly is attractive but doesn't work as-is:
+
+- **They aren't published as packages.** They're built only as part of the ServiceControl solution and loaded at runtime from a manifest through an `AssemblyLoadContext`.
+- **The base class configures the endpoint for ServiceControl.** `ConfigureDefaultEndpointSettings` disables the outbox and auto-subscribe, and some customizations turn off delayed delivery (RabbitMQ and Azure Storage Queues create the transport with delayed delivery disabled). Hikyaku needs the outbox, delayed retries (3.4) and throttling (3.5).
+- **Dependencies:** `ServiceControl.Transports` references `ServiceControl.Infrastructure` and `ServiceControl.Configuration`, which bring logging, telemetry and other packages Hikyaku doesn't need. The customizations also carry queue-length and broker-throughput code.
+- **License:** ServiceControl's source is under RPL 1.5. Compiling its files into Hikyaku makes those parts subject to it, which affects how Hikyaku can be licensed.
+
+The parts worth sharing are the self-contained ones: the manifests and the connection-string parsing (`ConnectionStringParser` and `ConnectionSettings` for Azure Service Bus, `ConnectionStringExtensions` for SQL Server, `RabbitMQTransportExtensions` for RabbitMQ). Proposal for v1:
+
+1. **Parity tests in CI.** A scheduled job checks out the latest ServiceControl release tag, reads every `transport.manifest`, and fails if a transport name or alias for a v1 transport is unknown to Hikyaku. Contract tests run the same sample connection strings, with every ServiceControl-specific option, through Hikyaku's parsers and through ServiceControl's, and compare the resulting settings.
+2. **Hikyaku keeps its own `TransportFactory`,** so it controls outbox, delayed delivery and subscriptions.
+3. **Longer term,** ask for the parsing helpers and manifests to be published as a small package, e.g. `ServiceControl.Transports.Configuration`. Then Hikyaku references them, and the parity tests become a safety net (section 12).
+
+Compiling the files in via a git submodule pinned to a ServiceControl release is the fallback if the package doesn't happen, subject to the license point above.
 
 ### 4.4 Transport-specific details
 
@@ -369,14 +444,20 @@ The outbox needs an NServiceBus persistence. SQL Persistence doesn't support SQL
 | `SubjectState.Retention` | `HIKYAKU_SUBJECTSTATE_RETENTION` | `45.00:00:00` | Failed-message rows only, see 3.3 |
 | `DeliveryLog.Retention` | `HIKYAKU_DELIVERYLOG_RETENTION` | `30.00:00:00` | |
 | `AuditLog.Retention` | `HIKYAKU_AUDITLOG_RETENTION` | `365.00:00:00` | |
+| `Cleanup.Interval` | `HIKYAKU_CLEANUP_INTERVAL` | `01:00:00` | How often expired rows are removed |
 
 Notes:
 
 - **Sharing a database is fine, sharing a schema isn't.** Hikyaku can use the same database server, or the same database, as ServiceControl or the SQL Server transport. Keep the `hikyaku` schema separate so permissions and backups can be scoped.
-- **Passwordless authentication:**
+- **Authentication in the cloud:**
   - SQL Server: use `Authentication=Active Directory Managed Identity` (or another Microsoft Entra mode supported by `Microsoft.Data.SqlClient`) in the connection string.
   - PostgreSQL: token authentication (Microsoft Entra ID, AWS RDS IAM) is v2.
-- **Cleanup:** SQL Persistence removes expired outbox rows by itself. A hosted service removes expired subject-state, delivery log, audit log and rate-limit rows every hour.
+- **Authentication on-premises,** e.g. everything in containers on your own hosts, where there's no managed identity:
+  - **Passwords from secret files, not plain environment variables.** Every setting can also be read from a file: `HIKYAKU_DATABASE_CONNECTIONSTRING_FILE=/run/secrets/hikyaku-db` reads the value from that file. This works with Docker and Kubernetes secrets, which mount as files, and keeps passwords out of `docker inspect` and process listings. The same applies to the transport connection string.
+  - **PostgreSQL client certificates:** `SSL Mode=VerifyFull;SSL Certificate=/run/secrets/hikyaku.crt;SSL Key=/run/secrets/hikyaku.key` in the connection string, with `cert` authentication in `pg_hba.conf`. No password at all.
+  - **SQL Server:** SQL authentication with the password from a secret file. Windows integrated authentication from a Linux container needs Kerberos (a keytab and `krb5.conf` mounted into the container). `Microsoft.Data.SqlClient` supports it, but it isn't tested or documented in v1.
+  - Use TLS to the database in every case (`Encrypt=Strict` on SQL Server, `SSL Mode=VerifyFull` on PostgreSQL).
+- **Cleanup:** SQL Persistence removes expired outbox rows by itself. A hosted service removes expired subject-state, delivery log, audit log, error-queue entry and rate-limit rows every hour, or at the interval set in `Cleanup.Interval`.
 - **Local development:** use the Learning transport (with `HIKYAKU_INCLUDELEARNINGTRANSPORT=true`) plus a PostgreSQL container. The repository provides a `docker-compose.dev.yml`.
 
 ## 5. Security
@@ -450,17 +531,18 @@ Same as ServicePulse:
 
 ### 5.3 Authorization: reuse the ServiceControl roles
 
-Hikyaku uses ServiceControl's three role names ([docs](https://docs.particular.net/servicecontrol/security/configuration/authorization)). ServiceControl already says only `admin` manages notifications, so Hikyaku follows that:
+Hikyaku uses ServiceControl's three role names ([docs](https://docs.particular.net/servicecontrol/security/configuration/authorization)). The split is by what changes: writers change existing configuration, admins decide what exists.
 
 | Role | Hikyaku permissions |
 | --- | --- |
 | `reader` | View status, destinations (secrets masked), rules, delivery log |
-| `writer` | `reader` + send a test notification to an existing destination |
-| `admin` | Everything: create, edit and delete destinations and rules; view the config audit log |
+| `writer` | `reader` + edit existing destinations and rules (including enabling, disabling and replacing secrets), send a test notification, acknowledge error-queue entries (3.6) |
+| `admin` | `writer` + create and delete destinations and rules; view the config audit log |
 
 - With `RoleBasedAuthorizationEnabled=false` (the default, as in ServiceControl), every authenticated user is `admin`. A startup warning recommends enabling it.
 - The roles claim can be a flat name or a dotted path (`realm_access.roles`), and can be a string or an array, as in ServiceControl.
 - Requests without the subject ID and name claims are rejected when RBAC is on, because the audit log needs both.
+- **Editing can redirect notifications.** Replacing a destination's URL is an edit, so a writer can send notifications somewhere else. Every such change is in the audit log (5.7), and the Zapier preset still locks the host (5.5). If that's too permissive, changing a URL could be restricted to `admin`; v1 keeps the simple split.
 
 ### 5.4 Secrets at rest
 
@@ -493,7 +575,7 @@ Admins can enter any URL and the server calls it from inside the network, so all
 
 ### 5.7 Config audit log
 
-Every create, update or delete of a destination or rule is recorded: subject ID, subject name, timestamp, action, entity, and the changed field names (secret values are never recorded). The log is visible to `admin`, written to the `Hikyaku.Audit` log category as structured JSON, and kept 1 year by default.
+Every create, update or delete of a destination or rule, and every acknowledgement of an error-queue entry, is recorded with **the user who made the change**: their OIDC subject ID (`sub`, or the configured subject claim) and display name. Each entry also has the timestamp, action, entity, and the changed field names (secret values are never recorded). The log is visible to `admin`, written to the `Hikyaku.Audit` log category as structured JSON, and kept 1 year by default.
 
 ### 5.8 HTTP hardening
 
@@ -520,7 +602,7 @@ Receivers can verify where a request came from and reject replays. Zapier catch 
 | `Zapier` | Catch hook URL (secret) | Host locked to `hooks.zapier.com` |
 | `Webhook` | URL (secret), optional HMAC secret, optional static headers (secret values) | Generic JSON POST |
 
-Common fields: name, enabled, include exception text, rate limit (count and window).
+Common fields: name, enabled, include exception text, rate limit (count, window, limit mode and `MaxDelay`, see 3.5).
 
 ### 6.2 Rules
 
@@ -585,24 +667,44 @@ All under `/api`, JSON, bearer auth unless noted.
 | Method & path | Role | Purpose |
 | --- | --- | --- |
 | `GET /auth/configuration` | anonymous | SPA OIDC settings |
-| `GET /status` | reader | Transport type, endpoint name, last event received per type, setup hints |
+| `GET /health-report` | reader | Detailed health, see 7.1 |
+| `GET /error-queue`, `POST /error-queue/{id}/acknowledge` | reader / writer | Entries recorded in 3.6 |
 | `GET /destinations`, `GET /destinations/{id}` | reader | Secrets masked |
-| `POST /destinations`, `PUT /destinations/{id}`, `DELETE /destinations/{id}` | admin | |
+| `PUT /destinations/{id}` | writer | |
+| `POST /destinations`, `DELETE /destinations/{id}` | admin | |
 | `POST /destinations/{id}/test` | writer | Sends a sample notification marked `"test": true` |
-| `GET /rules`, `POST /rules`, `PUT /rules/{id}`, `DELETE /rules/{id}` | reader / admin | |
+| `GET /rules` | reader | |
+| `PUT /rules/{id}` | writer | |
+| `POST /rules`, `DELETE /rules/{id}` | admin | |
 | `GET /deliveries?destination=&outcome=&eventType=&from=&to=` | reader | Paged delivery log |
 | `GET /audit-log` | admin | Config changes |
 
-Health: `GET /health` (liveness), `GET /health/ready` (endpoint started, database reachable).
+Orchestrator probes, anonymous and minimal: `GET /health` (liveness) and `GET /health/ready` (endpoint started, database reachable). They return only a status, so they leak nothing.
 
-The status page warns if no event has been received for a configurable period. The most common cause is `EnableExternalIntegrationsPublishing` being off in ServiceControl. Hikyaku can't query that setting, so the page shows it as a checklist item.
+### 7.1 Health page
+
+`GET /api/health-report` (role `reader`) and the Health page in the UI show Hikyaku's own health. The overall status is `Healthy`, `Degraded` or `Unhealthy`, and each check says why.
+
+| Area | What's shown | Degraded / Unhealthy when |
+| --- | --- | --- |
+| Instance | Version, uptime, transport type, endpoint name, storage type | |
+| Transport | Connected, input queue, time of the last message received | Unhealthy: the endpoint isn't running or the transport is unreachable |
+| Database | Reachable, round-trip time, schema migrations up to date | Unhealthy: unreachable or migrations pending |
+| ServiceControl | Last event received, per event type; `ServiceControl.Url` reachable; error queue guard result (4.2) | Degraded: no event for `Health.NoEventsWarningAfter` (default 24 hours). Unhealthy: the error queue tripwire fired |
+| Deliveries | Per destination: last success, last failure, consecutive failures, counts by outcome for the last hour and 24 hours, deliveries waiting on throttling (3.5) | Degraded: a destination has `Health.ConsecutiveFailuresWarning` (default 5) consecutive failures |
+| Error queue | Unacknowledged entries in `hikyaku.error` (3.6), with a link to the list | Degraded: any unacknowledged entry |
+| Secrets | Data Protection key ring readable, time until the active key expires | Unhealthy: the key ring can't be read, so no delivery can decrypt its URL |
+
+- **Where the numbers come from:** delivery and error-queue figures are queried from the database, so they survive restarts. Transport and processing figures come from in-process counters since startup. The same values are exported as OpenTelemetry metrics (section 9), so external monitoring sees what the page shows.
+- **"No events" is the most common problem.** The usual cause is `EnableExternalIntegrationsPublishing` being off in ServiceControl. ServiceControl's configuration API doesn't return that setting, so the page shows it as a checklist item next to the warning.
+- **Checks run in the background** every 30 seconds and the page shows the last result, so opening the page doesn't load the database or ServiceControl.
 
 ## 8. UI (SPA)
 
 - **Stack:** Vue 3 + TypeScript + Vite, the same stack as ServicePulse, so it's familiar to the people who'd maintain both.
 - **Packaging:** built into `wwwroot` of the host at publish time and served by ASP.NET Core with a fallback to `index.html`.
 - **Pages:**
-  - **Status:** transport, last events, setup checklist.
+  - **Health:** the checks in 7.1, the setup checklist, and the error-queue entries (3.6). This is the landing page.
   - **Destinations:** list, create/edit with write-only secret fields, test button.
   - **Rules.**
   - **Deliveries:** filterable log.
@@ -614,7 +716,8 @@ The status page warns if no event has been received for a configurable period. T
 - **Container image:** `hikyaku`, non-root user, port 8080, volume `/keys` (Data Protection key ring). Storage is an external SQL Server or PostgreSQL database (4.7).
 - **Commands:**
   - default: run.
-  - `--setup`: create queues and transport infrastructure, the schema, the outbox table and Hikyaku's tables, then exit. This is the only mode that needs rights to create queues or change the schema.
+  - `--setup`: create queues and transport infrastructure, the schema, the outbox table and Hikyaku's tables, then exit. This and `--setup-and-run` are the only modes that need rights to create queues or change the schema.
+  - `--setup-and-run`: run setup, then keep running normally, as ServiceControl's option of the same name does. Use it when a separate setup container or job isn't wanted. The trade-off is that the running process keeps the elevated credentials.
   - `--unsubscribe`: decommission, then exit.
 - **Single instance in v1.** The outbox and rate-limit counters would already work with several instances, since they live in the shared database. The rule cache would not: it's invalidated in-process when the API changes rules, so the other instances wouldn't see the change. Scale-out is v2 and needs cache invalidation across instances, e.g. a version row checked periodically.
 - **Observability:** OpenTelemetry traces and metrics (NServiceBus instrumentation plus `hikyaku.deliveries` counters by outcome and destination type). Logs go to stdout as JSON.
@@ -637,7 +740,7 @@ services:
       - hikyaku-keys:/keys
 ```
 
-Run the same image once with `--setup` before the first start and after each upgrade, using credentials that can create queues and change the schema. Normal runs use the restricted credentials shown above.
+Run the same image once with `--setup` before the first start and after each upgrade, using credentials that can create queues and change the schema. Normal runs use the restricted credentials shown above. Alternatively, start it with `--setup-and-run` and the elevated credentials, and skip the separate step.
 
 ## 10. Solution layout
 
@@ -673,3 +776,8 @@ Target: .NET 10 (LTS), the current NServiceBus major supporting it, and the late
 ## 12. Open questions
 
 1. **Mode A client reuse.** Some IdPs limit redirect URIs per client, or reject a second origin for a SPA client. If that's common, should mode B be the default?
+2. **Rules model (to be discussed separately).** v1 rules are filters (6.2). Ideas to cover in that discussion:
+   - **Digest by default, escalate on spikes.** A `MessageFailed` triggers nothing on its own and goes into an hourly or daily digest. If the failure rate rises, e.g. above a threshold per endpoint per window, notify immediately.
+   - **Bulk operations.** ServicePulse bulk actions produce one event per message (section 2). Resolution and retry events from one bulk action could be coalesced into a single notification instead of relying on rate limits.
+   - How digests interact with throttling (3.5) and the subject state (3.3).
+3. **A package for ServiceControl's transport configuration.** Would Particular publish the transport manifests and connection-string parsing as a package (4.3)? That would replace Hikyaku's parsers and make parity automatic.
