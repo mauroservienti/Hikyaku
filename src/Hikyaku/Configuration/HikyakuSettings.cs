@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Hikyaku.Delivery.Outbound;
 using Hikyaku.Storage;
 using Microsoft.Extensions.Options;
 
@@ -38,6 +39,9 @@ public sealed class HikyakuSettings
 
     [ValidateObjectMembers]
     public OutboxSettings Outbox { get; set; } = new();
+
+    [ValidateObjectMembers]
+    public OutboundSettings Outbound { get; set; } = new();
 }
 
 public sealed class DatabaseSettings
@@ -56,6 +60,27 @@ public sealed class OutboxSettings
 {
     [Range(typeof(TimeSpan), "00:01:00", "365.00:00:00")]
     public TimeSpan DeduplicationWindow { get; set; } = TimeSpan.FromDays(7);
+}
+
+/// <summary>See docs/design.md section 5.5.</summary>
+public sealed class OutboundSettings : IValidatableObject
+{
+    /// <summary>Allows plain HTTP destinations. For development only.</summary>
+    public bool AllowHttp { get; set; }
+
+    /// <summary>CIDR networks deliveries may reach even though they're private, e.g. <c>10.20.0.0/16</c>.</summary>
+    public List<string> AllowedNetworks { get; set; } = [];
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) =>
+        AllowedNetworks
+            .Where(network => !System.Net.IPNetwork.TryParse(network, out _))
+            .Select(network => new ValidationResult($"'{network}' is not a CIDR network, e.g. 10.20.0.0/16.", [nameof(AllowedNetworks)]));
+
+    public OutboundOptions ToOptions() => new()
+    {
+        AllowHttp = AllowHttp,
+        AllowedNetworks = [.. AllowedNetworks.Select(network => System.Net.IPNetwork.Parse(network))],
+    };
 }
 
 [OptionsValidator]

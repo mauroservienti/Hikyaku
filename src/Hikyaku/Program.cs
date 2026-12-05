@@ -1,6 +1,7 @@
 using Hikyaku;
 using Hikyaku.Configuration;
 using Hikyaku.Delivery;
+using Hikyaku.Delivery.Outbound;
 using Hikyaku.Messaging;
 using Hikyaku.Messaging.ServiceControlEvents;
 using Hikyaku.Storage;
@@ -18,6 +19,11 @@ builder.Services.AddSingleton<NotificationFactory>();
 builder.Services.AddSingleton<HandlerStorage>();
 builder.Services.AddSingleton<StateChangeNotifier>();
 builder.Services.AddSingleton<RuleCache>();
+
+var outbound = settings.Outbound.ToOptions();
+builder.Services.AddSingleton(outbound);
+builder.Services.AddHttpClient(OutboundHttp.ClientName, client => client.Timeout = outbound.Timeout)
+    .ConfigurePrimaryHttpMessageHandler(() => OutboundHttp.CreateHandler(outbound));
 var endpointConfiguration = HikyakuEndpointConfiguration.Create(settings, storage);
 
 if (mode != HostingMode.Run)
