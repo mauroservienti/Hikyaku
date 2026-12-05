@@ -83,15 +83,16 @@ flowchart LR
 ```
 
 - **Endpoint**: the NServiceBus endpoint. It subscribes to the events, applies the rules and fans out one `ForwardNotification` per matching destination.
+- **Rate-limit saga**: one instance per rate-limited destination. It decides when each delivery may go out, or whether it's suppressed (3.5). Destinations without a limit skip it.
 - **Delivery handler**: performs a single HTTP delivery, with NServiceBus recoverability providing retries and backoff.
 - **API + SPA**: an HTTP API protected by JWT bearer tokens, plus the SPA's static files served by the same host. One origin means no CORS configuration.
 
 Storage is SQL Server or PostgreSQL (section 4.7). One database holds:
 
-- the NServiceBus outbox, managed by SQL Persistence;
-- Hikyaku's own tables, managed by EF Core: destinations, rules, subject state (3.3), the delivery log, rate-limit counters and the config audit log.
+- the NServiceBus outbox and the rate-limit saga's data, managed by SQL Persistence;
+- Hikyaku's own tables, managed by EF Core: destinations, rules, subject state (3.3), the delivery log, error-queue entries (3.6) and the config audit log.
 
-Both handlers run with the outbox enabled. Each handler's EF Core writes and its outgoing messages commit in one database transaction.
+All handlers, including the saga, run with the outbox enabled. Each handler's EF Core writes and its outgoing messages commit in one database transaction.
 
 ### 3.1 Event flow
 
@@ -101,6 +102,7 @@ sequenceDiagram
     participant H as Event handler
     participant DB as Database
     participant Q as Hikyaku queue
+    participant S as Rate-limit saga
     participant D as Delivery handler
     participant Z as Destination
 
@@ -113,15 +115,25 @@ sequenceDiagram
     else state changed
         H->>DB: update subject state
         H->>DB: load enabled rules (cached)
-        H->>Q: SendLocal ForwardNotification x N (one per destination)
+        H->>Q: SendLocal one message per destination:<br/>ForwardNotification, or RequestDelivery if rate-limited
     end
     Note over H,Q: outbox commits the writes and the outgoing messages<br/>in one transaction, then dispatches
+    opt destination is rate-limited (3.5)
+        Q->>S: RequestDelivery
+        S->>S: take a token from the bucket (row locked)
+        alt token available
+            S->>Q: ForwardNotification now
+        else Throttle mode, within MaxDelay
+            S->>Q: ForwardNotification, delayed to its slot
+        else otherwise
+            S->>DB: delivery log "Suppressed"
+        end
+    end
     Q->>D: ForwardNotification
     Note over D,DB: outbox: already processed this message ID? skip
-    D->>DB: rate-limit read (no lock)
     D->>Z: POST JSON (SSRF-guarded HttpClient)
     alt 2xx
-        D->>DB: delivery log "Delivered" + rate-limit increment
+        D->>DB: delivery log "Delivered"
     else 408 / 429 / 5xx / timeout
         D-->>Q: throw, transaction rolls back, delayed retry
     else other 4xx
@@ -221,7 +233,7 @@ The HTTP call isn't part of the database transaction. If the process crashes aft
 
 #### Keeping the transaction short
 
-The outbox opens its transaction before the handler runs, and it stays open during the HTTP call (up to the 10s timeout). To avoid holding locks during that time, the delivery handler makes **no writes before the HTTP call**. It only reads, at read-committed isolation, and writes the delivery log and the rate-limit counter afterwards.
+The outbox opens its transaction before the handler runs, and it stays open during the HTTP call (up to the 10s timeout). To avoid holding locks during that time, the delivery handler makes **no writes before the HTTP call**. It only reads, at read-committed isolation, and writes the delivery log afterwards. Rate limiting happens before the delivery handler, in the saga (3.5), so it adds nothing to this transaction.
 
 ### 3.4 Retries and failure classification
 
@@ -233,6 +245,7 @@ The delivery handler uses a custom recoverability policy:
 | 408, 429, 5xx, timeout, connection error | Delayed retry. Honour `Retry-After` when present; default schedule 10s, 1m, 5m, 15m, 1h |
 | Other 4xx | Permanent: recorded as `Rejected`, message completed, no retry |
 | SSRF guard refusal, invalid configuration | Permanent: recorded as `Blocked`, message completed |
+| Destination deleted or disabled since the delivery was scheduled | Recorded as `Skipped`, message completed |
 | Retries exhausted | Message moves to `hikyaku.error`, recorded as `Exhausted` |
 
 - **`Delivered`, `Rejected` and `Blocked`** are written inside the handler, so they commit with the outbox record.
@@ -247,26 +260,40 @@ Each destination has an optional limit: at most N deliveries per window, e.g. 20
 
 | Mode | Over the limit | Use it when |
 | --- | --- | --- |
-| `Suppress` (default for Zapier) | The delivery is recorded as `Suppressed` and not sent. The first delivery after the window reopens includes a `suppressedCount` field. | Cost matters more than completeness, e.g. Zapier tasks billed per run |
+| `Suppress` (default for Zapier) | The delivery is recorded as `Suppressed` and not sent. The next delivery that goes out includes a `suppressedCount` field. | Cost matters more than completeness, e.g. Zapier tasks billed per run |
 | `Throttle` (default for webhooks) | The delivery is deferred and sent when the limit allows. Nothing is dropped unless the backlog exceeds `MaxDelay`. | Every notification matters, or the receiver enforces its own rate limit |
 
-Throttling works like consumer-side throttling on Azure Service Bus or SQS, but per destination instead of per queue:
+Throttling works like consumer-side throttling on Azure Service Bus or SQS, but per destination instead of per queue.
 
-- **Deferral is a delayed message, not a retry.** When the counter shows the window is full, the handler doesn't call the destination. It sends the same `ForwardNotification` back to its own queue with delayed delivery (`DelayDeliveryWith`) until the next window opens, plus random jitter within that window, and completes. This is a send in the outbox transaction, so it keeps the no-writes-before-HTTP rule (3.3) and doesn't count against the retry schedule (3.4).
-- **On arrival it checks again.** If the window is full again, because other deferred deliveries took the slots, it defers again. The jitter spreads deferred deliveries across the window, so they don't all wake at once.
-- **Bounded backlog:** each `ForwardNotification` carries the time it was first deferred. Once a delivery has waited longer than the destination's `MaxDelay` (default 24 hours), it's recorded as `Suppressed`, so a runaway storm can't keep a backlog growing forever. Its count goes into the next delivery's `suppressedCount`.
-- **Order isn't preserved** across deferrals. Each payload carries `occurredAt`, so receivers can sort.
-- **Receiver-side limits:** a `429` with `Retry-After` is honoured as a delayed retry (3.4) in both modes. Throttling avoids reaching that point.
-- **Transport support:** every v1 transport supports delayed delivery. On RabbitMQ it needs the delayed-delivery infrastructure that setup mode creates (4.4).
+#### The rate-limit saga
 
-Counters, shared by both modes:
+Each rate-limited destination has a `DestinationRateLimitSaga`, correlated by `DestinationId`. For such a destination, the event handler sends a `RequestDelivery` to the saga instead of a `ForwardNotification`. The message carries the notification and the destination's limit settings, so the saga doesn't read configuration.
 
-- **Where the counters live:** a database table, one row per destination and window.
-- **When they're checked and updated:** the handler reads the counter without locking before the HTTP call. After the call, it increments the counter with an atomic `UPDATE`, in the outbox transaction.
-- **Concurrent deliveries can overshoot the limit slightly.** The limit is a guard, not an exact quota, so that's acceptable. A destination that needs a strict limit should also return `429`.
-- **Ready for more instances later:** counters in a shared database work with more than one instance, so they don't block scale-out after v1.
+The saga keeps a **token bucket**: capacity N, refilled at N per window, which allows a burst of N and then an even rate. Its data is two numbers and a counter: tokens, last update time, and suppressed count. For each request it:
 
-The delivery log records each deferral as `Throttled`, so the health page (7.1) can show how many deliveries are waiting per destination.
+1. Refills the bucket for the time elapsed since the last update.
+2. **Token available:** takes it and sends the `ForwardNotification` immediately.
+3. **No token, `Throttle` mode:** the request takes the next free slot. Tokens can go negative: the deficit is the backlog, and the slot is `(1 - tokens) × window / N` from now. If the slot is within `MaxDelay` (default 24 hours), the saga takes the token and sends the `ForwardNotification` with `DelayDeliveryWith` until the slot, and the delivery log records `Throttled` with the scheduled time. Otherwise the delivery is suppressed, so a runaway storm can't grow the backlog forever.
+4. **No token, `Suppress` mode:** the delivery is recorded as `Suppressed`.
+5. Suppressed deliveries increment the suppressed count. The next delivery the saga sends carries it as `suppressedCount`, and the count resets.
+
+Why a saga instead of counters checked by the delivery handler:
+
+- **The limit is exact.** SQL Persistence locks the saga row while the handler runs, so requests for one destination are evaluated one at a time. Counters read without a lock let concurrent deliveries overshoot.
+- **Each delivery is scheduled once.** The saga assigns every throttled delivery its own slot, spaced `window / N` apart, in arrival order. There's no re-checking on arrival, no jitter, and no herd of deferred messages waking at the start of a window.
+- **The delivery handler stays simple.** It makes no rate-limit reads or writes, and its transaction only covers the HTTP call and the delivery log (3.3).
+- **The backlog is known.** The token deficit tells how many deliveries are waiting, and the `Throttled` entries tell until when.
+- **It's the natural home for digests** if the rules discussion adds them (section 12): a per-destination saga with a timeout per window.
+
+Details:
+
+- **The saga never calls a destination.** Its transaction is a few milliseconds long, so holding the row lock is cheap. A bulk action in ServicePulse that produces thousands of events for one destination is processed one request at a time for that destination, which is the point. Other destinations aren't affected.
+- **Idle sagas complete.** After each request, the saga makes sure an idle-check timeout is pending for one window later. When it fires and the bucket is full again, the saga completes and its row is deleted. A full bucket is the same state as a new saga, so nothing is lost, and changes to the limit take effect the next time a saga starts. No cleanup job is needed.
+- **Disabled or deleted destinations.** A delivery scheduled before the change still arrives. The delivery handler already loads the destination to decrypt its URL. If it's gone or disabled, the delivery is recorded as `Skipped` and not sent.
+- **Ordering:** slots follow arrival order, but delayed delivery doesn't guarantee exact order. Each payload carries `occurredAt`, so receivers can sort.
+- **Receiver-side limits:** a `429` with `Retry-After` is honoured as a delayed retry (3.4) in both modes. Throttling avoids reaching that point. A retry doesn't take another token.
+- **Transport support:** every v1 transport supports delayed delivery. On RabbitMQ it needs the delayed-delivery infrastructure that setup mode creates (4.4). SQL Persistence stores saga data in the same database and schema as the outbox (4.7). Setup mode creates the saga table.
+- **Scale-out:** the saga's data and lock are in the shared database, so the limit holds with more than one instance.
 
 Digests, which aggregate a window into one summary, are part of the rules discussion (section 12).
 
@@ -457,7 +484,7 @@ Notes:
   - **PostgreSQL client certificates:** `SSL Mode=VerifyFull;SSL Certificate=/run/secrets/hikyaku.crt;SSL Key=/run/secrets/hikyaku.key` in the connection string, with `cert` authentication in `pg_hba.conf`. No password at all.
   - **SQL Server:** SQL authentication with the password from a secret file. Windows integrated authentication from a Linux container needs Kerberos (a keytab and `krb5.conf` mounted into the container). `Microsoft.Data.SqlClient` supports it, but it isn't tested or documented in v1.
   - Use TLS to the database in every case (`Encrypt=Strict` on SQL Server, `SSL Mode=VerifyFull` on PostgreSQL).
-- **Cleanup:** SQL Persistence removes expired outbox rows by itself. A hosted service removes expired subject-state, delivery log, audit log, error-queue entry and rate-limit rows every hour, or at the interval set in `Cleanup.Interval`.
+- **Cleanup:** SQL Persistence removes expired outbox rows by itself. A hosted service removes expired subject-state, delivery log, audit log and error-queue entry rows every hour, or at the interval set in `Cleanup.Interval`.
 - **Local development:** use the Learning transport (with `HIKYAKU_INCLUDELEARNINGTRANSPORT=true`) plus a PostgreSQL container. The repository provides a `docker-compose.dev.yml`.
 
 ## 5. Security
@@ -719,7 +746,7 @@ Orchestrator probes, anonymous and minimal: `GET /health` (liveness) and `GET /h
   - `--setup`: create queues and transport infrastructure, the schema, the outbox table and Hikyaku's tables, then exit. This and `--setup-and-run` are the only modes that need rights to create queues or change the schema.
   - `--setup-and-run`: run setup, then keep running normally, as ServiceControl's option of the same name does. Use it when a separate setup container or job isn't wanted. The trade-off is that the running process keeps the elevated credentials.
   - `--unsubscribe`: decommission, then exit.
-- **Single instance in v1.** The outbox and rate-limit counters would already work with several instances, since they live in the shared database. The rule cache would not: it's invalidated in-process when the API changes rules, so the other instances wouldn't see the change. Scale-out is v2 and needs cache invalidation across instances, e.g. a version row checked periodically.
+- **Single instance in v1.** The outbox and the rate-limit saga would already work with several instances, since they live in the shared database. The rule cache would not: it's invalidated in-process when the API changes rules, so the other instances wouldn't see the change. Scale-out is v2 and needs cache invalidation across instances, e.g. a version row checked periodically.
 - **Observability:** OpenTelemetry traces and metrics (NServiceBus instrumentation plus `hikyaku.deliveries` counters by outcome and destination type). Logs go to stdout as JSON.
 
 ### Example: alongside a ServiceControl container on RabbitMQ
