@@ -1,7 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <InvariantGlobalization>true</InvariantGlobalization>
+    <!--
+      Microsoft.Data.SqlClient refuses to open connections in invariant globalization mode, so Hikyaku needs ICU:
+      container images must include it (the default and chiseled "extra" ASP.NET images do).
+    -->
+    <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
 
   <ItemGroup>
