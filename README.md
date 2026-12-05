@@ -39,6 +39,14 @@ Requirements: the .NET 10 SDK and Docker.
 
 Both use the `.learningtransport` folder at the repository root. To receive real events instead, point a ServiceControl instance running on the Learning transport at the same folder.
 
+## Tests
+
+```shell
+dotnet test Hikyaku.slnx
+```
+
+The storage and acceptance tests start PostgreSQL in Docker with Testcontainers, so Docker must be running. The acceptance tests run the built Hikyaku application as a separate process, configured through `HIKYAKU_` environment variables, and check what it delivers to a stub webhook receiver.
+
 ## Planned v1 scope
 
 - Transports: Learning (development only), RabbitMQ, Azure Service Bus, SQL Server, configured with the same settings ServiceControl uses.
