@@ -1,9 +1,11 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Hikyaku.Storage/Hikyaku.Storage.csproj" />
     <Project Path="src/Hikyaku.Transports/Hikyaku.Transports.csproj" />
     <Project Path="src/Hikyaku/Hikyaku.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Hikyaku.Storage.Tests/Hikyaku.Storage.Tests.csproj" />
     <Project Path="tests/Hikyaku.Tests/Hikyaku.Tests.csproj" />
     <Project Path="tests/Hikyaku.Transports.Tests/Hikyaku.Transports.Tests.csproj" />
   </Folder>

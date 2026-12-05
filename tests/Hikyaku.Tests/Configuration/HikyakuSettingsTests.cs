@@ -1,4 +1,5 @@
 using Hikyaku.Configuration;
+using Hikyaku.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using NUnit.Framework;

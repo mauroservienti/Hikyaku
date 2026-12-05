@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Hikyaku.Storage;
 using Microsoft.Extensions.Options;
 
 namespace Hikyaku.Configuration;
@@ -37,12 +38,6 @@ public sealed class HikyakuSettings
 
     [ValidateObjectMembers]
     public OutboxSettings Outbox { get; set; } = new();
-}
-
-public enum DatabaseEngine
-{
-    SQLServer,
-    PostgreSQL,
 }
 
 public sealed class DatabaseSettings
