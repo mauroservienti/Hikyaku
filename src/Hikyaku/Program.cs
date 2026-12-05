@@ -20,14 +20,17 @@ if (mode != HostingMode.Run)
     await DatabaseSchema.CreateIfMissing(storage, settings.Database.Schema, settings.Database.CommandTimeout);
 }
 
+// The two setup modes need different NServiceBus APIs:
+// - AddNServiceBusInstallers runs the installers without ever starting the endpoint, even with
+//   InstallersShutdownBehavior.Continue. That's right for --setup, which must not process any message.
+// - EnableInstallers runs the installers as part of starting the endpoint, which then processes messages.
+//   That's what --setup-and-run needs. It can't serve --setup: the endpoint would start receiving before stopping.
 if (mode == HostingMode.Setup)
 {
-    // Runs the installers without starting the endpoint, then stops the application
     builder.Services.AddNServiceBusInstallers(options => options.ShutdownBehavior = InstallersShutdownBehavior.StopApplication);
 }
 else if (mode == HostingMode.SetupAndRun)
 {
-    // Runs the installers when the endpoint starts, then processes messages as usual
     endpointConfiguration.EnableInstallers();
 }
 
