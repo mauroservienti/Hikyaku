@@ -23,6 +23,7 @@ public sealed partial class SubjectStateTracker(HikyakuDbContext db, TimeProvide
     /// <summary>The rule heartbeats and custom checks share: notify when the event is newer than the last one.</summary>
     async Task<bool> TimestampedEvent(string kind, string key, string eventType, DateTimeOffset occurredAt, CancellationToken cancellationToken)
     {
+        occurredAt = ToStoredPrecision(occurredAt);
         var state = await Find(kind, key, cancellationToken).ConfigureAwait(false);
         if (state is not null && state.LastEventAt >= occurredAt)
         {
@@ -61,6 +62,12 @@ public sealed partial class SubjectStateTracker(HikyakuDbContext db, TimeProvide
         state.UpdatedAt = now;
         state.Version++;
     }
+
+    /// <summary>
+    /// Rounds down to whole microseconds, the precision PostgreSQL stores. ServiceControl's timestamps have 100 ns
+    /// precision, so without this a re-sent event would compare as newer than the stored copy of itself.
+    /// </summary>
+    internal static DateTimeOffset ToStoredPrecision(DateTimeOffset value) => value.AddTicks(-(value.Ticks % TimeSpan.TicksPerMicrosecond));
 
     internal static string Key(string? name, Guid? hostId) => $"{name}|{hostId?.ToString("N") ?? ""}";
 }
