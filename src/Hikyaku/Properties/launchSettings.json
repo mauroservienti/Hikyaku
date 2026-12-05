@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "Hikyaku (Learning + PostgreSQL)": {
+      "commandName": "Project",
+      "commandLineArgs": "--setup-and-run",
+      "applicationUrl": "http://localhost:5080",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "HIKYAKU_TRANSPORTTYPE": "LearningTransport",
+        "HIKYAKU_INCLUDELEARNINGTRANSPORT": "true",
+        "HIKYAKU_STORAGETYPE": "PostgreSQL",
+        "HIKYAKU_DATABASE_CONNECTIONSTRING": "Host=localhost;Database=hikyaku;Username=hikyaku;Password=hikyaku"
+      }
+    }
+  }
+}
