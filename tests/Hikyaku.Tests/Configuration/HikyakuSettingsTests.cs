@@ -1,0 +1,58 @@
+using Hikyaku.Configuration;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
+using NUnit.Framework;
+
+namespace Hikyaku.Tests.Configuration;
+
+public class HikyakuSettingsTests
+{
+    static readonly Dictionary<string, string?> Minimal = new()
+    {
+        ["Hikyaku:TransportType"] = "LearningTransport",
+        ["Hikyaku:StorageType"] = "PostgreSQL",
+        ["Hikyaku:Database:ConnectionString"] = "Host=db",
+    };
+
+    [Test]
+    public void Applies_the_documented_defaults()
+    {
+        var settings = Load(Minimal);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(settings.EndpointName, Is.EqualTo("Hikyaku"));
+            Assert.That(settings.ErrorQueue, Is.EqualTo("hikyaku.error"));
+            Assert.That(settings.ServiceControlErrorQueue, Is.EqualTo("error"));
+            Assert.That(settings.MaximumConcurrencyLevel, Is.EqualTo(4));
+            Assert.That(settings.IncludeLearningTransport, Is.False);
+            Assert.That(settings.StorageType, Is.EqualTo(StorageType.PostgreSQL));
+            Assert.That(settings.Database.Schema, Is.EqualTo("hikyaku"));
+            Assert.That(settings.Database.CommandTimeout, Is.EqualTo(30));
+            Assert.That(settings.Outbox.DeduplicationWindow, Is.EqualTo(TimeSpan.FromDays(7)));
+        }
+    }
+
+    [TestCase("Hikyaku:TransportType")]
+    [TestCase("Hikyaku:StorageType")]
+    [TestCase("Hikyaku:Database:ConnectionString")]
+    public void Requires(string key)
+    {
+        var values = new Dictionary<string, string?>(Minimal) { [key] = null };
+
+        var exception = Assert.Throws<OptionsValidationException>(() => Load(values));
+
+        Assert.That(exception.Message, Does.Contain(key.Split(':')[^1]));
+    }
+
+    [Test]
+    public void Rejects_out_of_range_values()
+    {
+        var values = new Dictionary<string, string?>(Minimal) { ["Hikyaku:MaximumConcurrencyLevel"] = "0" };
+
+        Assert.Throws<OptionsValidationException>(() => Load(values));
+    }
+
+    static HikyakuSettings Load(Dictionary<string, string?> values) =>
+        HikyakuConfiguration.Load(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
+}
