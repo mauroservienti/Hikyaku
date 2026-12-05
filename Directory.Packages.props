@@ -7,6 +7,10 @@
     <PackageVersion Include="ServiceControl.Contracts" Version="5.1.0" />
   </ItemGroup>
 
+  <ItemGroup Label="Hosting">
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
+  </ItemGroup>
+
   <ItemGroup Label="Storage">
     <PackageVersion Include="Microsoft.Data.SqlClient" Version="7.1.2" />
     <PackageVersion Include="Npgsql" Version="10.0.4" />

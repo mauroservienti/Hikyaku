@@ -7,4 +7,7 @@
     <Project Path="tests/Hikyaku.Tests/Hikyaku.Tests.csproj" />
     <Project Path="tests/Hikyaku.Transports.Tests/Hikyaku.Transports.Tests.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Hikyaku.DevPublisher/Hikyaku.DevPublisher.csproj" />
+  </Folder>
 </Solution>
