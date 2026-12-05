@@ -1,5 +1,6 @@
 using Hikyaku;
 using Hikyaku.Configuration;
+using Hikyaku.Delivery;
 using Hikyaku.Messaging;
 using Hikyaku.Storage;
 
@@ -11,6 +12,9 @@ var settings = builder.AddHikyakuSettings();
 
 var storage = new StorageConnectionFactory(settings.StorageType!.Value, settings.Database.ConnectionString);
 builder.Services.AddSingleton(storage);
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<NotificationFactory>();
+builder.Services.AddSingleton<HandlerStorage>();
 var endpointConfiguration = HikyakuEndpointConfiguration.Create(settings, storage);
 
 if (mode != HostingMode.Run)

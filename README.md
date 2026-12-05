@@ -35,6 +35,8 @@ Requirements: the .NET 10 SDK and Docker.
    dotnet run --project tools/Hikyaku.DevPublisher -- MessageFailed 5
    ```
 
+   Events published in one run share their timestamps, so a count above 1 simulates ServiceControl re-sending a batch: Hikyaku notifies the first copy and skips the rest. A new run produces newer events.
+
 Both use the `.learningtransport` folder at the repository root. To receive real events instead, point a ServiceControl instance running on the Learning transport at the same folder.
 
 ## Planned v1 scope

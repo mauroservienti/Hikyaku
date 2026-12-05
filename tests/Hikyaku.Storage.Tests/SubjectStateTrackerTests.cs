@@ -1,0 +1,169 @@
+using System.Data.Common;
+using Microsoft.Extensions.Time.Testing;
+using NUnit.Framework;
+
+namespace Hikyaku.Storage.Tests;
+
+/// <summary>
+/// The cases from docs/design.md section 3.3. Each call runs in its own context and transaction, like a handler.
+/// </summary>
+public class SubjectStateTrackerTests
+{
+    static readonly DateTimeOffset T0 = new(2026, 12, 5, 9, 0, 0, TimeSpan.Zero);
+    static readonly DateTimeOffset T1 = T0.AddMinutes(1);
+    static readonly DateTimeOffset T2 = T0.AddMinutes(2);
+    static readonly Guid HostId = Guid.NewGuid();
+
+    string schema = "";
+    StorageConnectionFactory storage = null!;
+    readonly FakeTimeProvider time = new(T0);
+
+    [SetUp]
+    public async Task SetUp()
+    {
+        schema = PostgreSqlDatabase.NewSchema();
+        storage = new StorageConnectionFactory(DatabaseEngine.PostgreSQL, PostgreSqlDatabase.ConnectionString);
+        await SchemaInstaller.Install(storage, schema, commandTimeout: 30);
+    }
+
+    [TearDown]
+    public async Task TearDown() => await storage.DisposeAsync();
+
+    [Test]
+    public async Task Notifies_the_first_event_for_an_unknown_subject() =>
+        Assert.That(await Track(t => t.MessageFailed("f-1", T1)), Is.True);
+
+    [Test]
+    public async Task Skips_a_resent_MessageFailed()
+    {
+        await Track(t => t.MessageFailed("f-1", T1));
+
+        Assert.That(await Track(t => t.MessageFailed("f-1", T1)), Is.False);
+    }
+
+    [Test]
+    public async Task Notifies_a_resent_MessageFailed_that_shows_a_newer_failure()
+    {
+        await Track(t => t.MessageFailed("f-1", T1));
+
+        Assert.That(await Track(t => t.MessageFailed("f-1", T2)), Is.True);
+    }
+
+    [Test]
+    public async Task Notifies_every_resolve_when_a_message_fails_again_in_between()
+    {
+        var results = new[]
+        {
+            await Track(t => t.MessageFailed("f-1", T1)),
+            await Track(t => t.FailedMessageEvent("f-1", "MessageFailureResolvedByRetry")),
+            await Track(t => t.MessageFailed("f-1", T2)),
+            await Track(t => t.FailedMessageEvent("f-1", "MessageFailureResolvedByRetry")),
+        };
+
+        Assert.That(results, Is.All.True);
+    }
+
+    [Test]
+    public async Task Skips_a_resent_resolve()
+    {
+        await Track(t => t.MessageFailed("f-1", T1));
+        await Track(t => t.FailedMessageEvent("f-1", "MessageFailureResolvedManually"));
+
+        Assert.That(await Track(t => t.FailedMessageEvent("f-1", "MessageFailureResolvedManually")), Is.False);
+    }
+
+    [Test]
+    public async Task Skips_a_stale_MessageFailed_after_the_failure_was_resolved()
+    {
+        await Track(t => t.MessageFailed("f-1", T2));
+        await Track(t => t.FailedMessageEvent("f-1", "MessageFailureResolvedByRetry"));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await Track(t => t.MessageFailed("f-1", T1)), Is.False);
+            Assert.That(await Track(t => t.MessageFailed("f-1", T2)), Is.False);
+        }
+    }
+
+    [Test]
+    public async Task Counts_the_archived_messages_that_changed()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await Track(t => t.FailedMessagesEvent(["a", "b", "b"], "FailedMessagesArchived")), Is.EqualTo(2));
+            Assert.That(await Track(t => t.FailedMessagesEvent(["a", "b"], "FailedMessagesArchived")), Is.Zero);
+            Assert.That(await Track(t => t.FailedMessagesEvent(["a"], "FailedMessagesUnArchived")), Is.EqualTo(1));
+            Assert.That(await Track(t => t.FailedMessagesEvent(["a", "b", "c"], "FailedMessagesArchived")), Is.EqualTo(2));
+        }
+    }
+
+    [Test]
+    public async Task Handles_bulk_archives_with_thousands_of_ids()
+    {
+        var ids = Enumerable.Range(0, 5000).Select(i => $"bulk-{i}").ToList();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await Track(t => t.FailedMessagesEvent(ids, "FailedMessagesArchived")), Is.EqualTo(5000));
+            Assert.That(await Track(t => t.FailedMessagesEvent(ids, "FailedMessagesUnArchived")), Is.EqualTo(5000));
+            Assert.That(await Track(t => t.FailedMessagesEvent(ids, "FailedMessagesUnArchived")), Is.Zero);
+        }
+    }
+
+    [Test]
+    public async Task Notifies_heartbeat_changes_and_skips_duplicates_and_stale_events()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await Track(t => t.EndpointEvent("Sales", HostId, "HeartbeatStopped", T1)), Is.True);
+            Assert.That(await Track(t => t.EndpointEvent("Sales", HostId, "HeartbeatStopped", T1)), Is.False);
+            Assert.That(await Track(t => t.EndpointEvent("Sales", HostId, "HeartbeatRestored", T2)), Is.True);
+            Assert.That(await Track(t => t.EndpointEvent("Sales", HostId, "HeartbeatStopped", T0)), Is.False);
+            Assert.That(await Track(t => t.EndpointEvent("Sales", Guid.NewGuid(), "HeartbeatStopped", T1)), Is.True, "another instance is another subject");
+        }
+    }
+
+    [Test]
+    public async Task Notifies_custom_check_changes_and_skips_duplicates()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await Track(t => t.CustomCheckEvent("Gateway", HostId, "CustomCheckFailed", T1)), Is.True);
+            Assert.That(await Track(t => t.CustomCheckEvent("Gateway", HostId, "CustomCheckFailed", T1)), Is.False);
+            Assert.That(await Track(t => t.CustomCheckEvent("Gateway", HostId, "CustomCheckSucceeded", T2)), Is.True);
+        }
+    }
+
+    [Test]
+    public async Task Rolls_back_with_the_handler_transaction()
+    {
+        await using (var connection = await Open())
+        await using (var transaction = await connection.BeginTransactionAsync())
+        await using (var db = HikyakuDbContext.Create(DatabaseEngine.PostgreSQL, schema, connection, transaction))
+        {
+            await new SubjectStateTracker(db, time).MessageFailed("f-1", T1);
+            await transaction.RollbackAsync();
+        }
+
+        Assert.That(await Track(t => t.MessageFailed("f-1", T1)), Is.True);
+    }
+
+    async Task<T> Track<T>(Func<SubjectStateTracker, Task<T>> action)
+    {
+        await using var connection = await Open();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using var db = HikyakuDbContext.Create(DatabaseEngine.PostgreSQL, schema, connection, transaction);
+
+        var result = await action(new SubjectStateTracker(db, time));
+
+        await transaction.CommitAsync();
+        return result;
+    }
+
+    async Task<DbConnection> Open()
+    {
+        var connection = storage.CreateConnection();
+        await connection.OpenAsync();
+        return connection;
+    }
+}
