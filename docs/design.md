@@ -169,8 +169,9 @@ Notification
   Category         string?
   FailureReason    string?   (CustomCheckFailed, only forwarded if the destination allows it)
   MessageCount     int?      (archive and unarchive events)
-  ServicePulseUrl  string?   deep link, when Hikyaku:ServicePulseUrl is set
 ```
+
+The ServicePulse link (6.4) isn't part of the record. It's computed when the payload is rendered, so a change to `ServicePulseUrl` applies to deliveries still in flight.
 
 `ForwardNotification { DestinationId, Notification }` carries the normalized record. The handler renders the payload at delivery time, so the latest destination settings apply. If a destination was disabled or deleted, the message is dropped and the drop is logged.
 

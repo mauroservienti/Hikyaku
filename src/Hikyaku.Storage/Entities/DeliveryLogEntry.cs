@@ -27,6 +27,7 @@ public sealed class DeliveryLogEntry
 }
 
 /// <summary>See docs/design.md sections 3.4 and 3.5.</summary>
+/// <remarks>Stored by name: values can be reordered or added, but not renamed.</remarks>
 public enum DeliveryOutcome
 {
     Delivered,
