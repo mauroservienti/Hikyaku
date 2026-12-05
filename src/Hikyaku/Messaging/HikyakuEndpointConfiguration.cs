@@ -1,6 +1,7 @@
 using Hikyaku.Configuration;
 using Hikyaku.Storage;
 using Hikyaku.Transports;
+using NServiceBus.Faults;
 using NpgsqlTypes;
 using Npgsql;
 
@@ -13,7 +14,8 @@ static class HikyakuEndpointConfiguration
 {
     public const string ContractsNamespace = "ServiceControl.Contracts";
 
-    public static EndpointConfiguration Create(HikyakuSettings settings, StorageConnectionFactory storage)
+    /// <param name="onSentToErrorQueue">Records messages moved to the error queue, see docs/design.md section 3.6.</param>
+    public static EndpointConfiguration Create(HikyakuSettings settings, StorageConnectionFactory storage, Func<FailedMessage, CancellationToken, Task>? onSentToErrorQueue = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(storage);
@@ -31,7 +33,12 @@ static class HikyakuEndpointConfiguration
         endpointConfiguration.Conventions().DefiningEventsAs(IsEvent);
 
         endpointConfiguration.SendFailedMessagesTo(settings.ErrorQueue);
-        endpointConfiguration.Recoverability().CustomPolicy(DeliveryRecoverability.Policy);
+        var recoverability = endpointConfiguration.Recoverability();
+        recoverability.CustomPolicy(DeliveryRecoverability.Policy);
+        if (onSentToErrorQueue is not null)
+        {
+            recoverability.Failed(failed => failed.OnMessageSentToErrorQueue(onSentToErrorQueue));
+        }
         endpointConfiguration.LimitMessageProcessingConcurrencyTo(settings.MaximumConcurrencyLevel);
         // No auditing: processing these events must not show up in ServiceControl audit data
 

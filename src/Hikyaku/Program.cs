@@ -38,7 +38,12 @@ if (keysDirectory is not null)
 
 builder.Services.AddSingleton<DestinationSecrets>();
 
-var endpointConfiguration = HikyakuEndpointConfiguration.Create(settings, storage);
+builder.Services.AddSingleton<ErrorQueueRecorder>();
+
+// The recorder comes from the container, which is built after the endpoint is configured. Messages only fail once
+// the endpoint has started, by which time the container exists.
+ErrorQueueRecorder? errorQueueRecorder = null;
+var endpointConfiguration = HikyakuEndpointConfiguration.Create(settings, storage, (message, cancellationToken) => errorQueueRecorder!.Record(message, cancellationToken));
 
 if (mode != HostingMode.Run)
 {
@@ -64,6 +69,7 @@ else if (mode == HostingMode.SetupAndRun)
 builder.Services.AddNServiceBusEndpoint(endpointConfiguration);
 
 var app = builder.Build();
+errorQueueRecorder = app.Services.GetRequiredService<ErrorQueueRecorder>();
 
 app.MapGet("/health", () => Results.Ok());
 
