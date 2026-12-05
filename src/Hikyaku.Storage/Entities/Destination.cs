@@ -31,6 +31,7 @@ public sealed class Destination
     public List<Rule> Rules { get; } = [];
 }
 
+/// <remarks>Stored by name: values can be reordered or added, but not renamed.</remarks>
 public enum DestinationType
 {
     Zapier,
