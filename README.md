@@ -6,7 +6,7 @@ It runs as an NServiceBus endpoint on the same transport as ServiceControl and s
 
 ## Status
 
-Early development: the endpoint receives ServiceControl events and logs them. See [docs/design.md](docs/design.md) for the design and milestones.
+Early development: the endpoint receives ServiceControl events, skips re-sent duplicates and delivers them to webhook and Zapier destinations. Destinations can only be added directly in the database until the configuration API exists. See [docs/design.md](docs/design.md) for the design and milestones.
 
 ## Local development
 

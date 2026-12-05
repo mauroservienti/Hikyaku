@@ -577,7 +577,7 @@ Hikyaku uses ServiceControl's three role names ([docs](https://docs.particular.n
 
 - Destination secrets (webhook URL, HMAC signing key) are encrypted with ASP.NET Core Data Protection before they're written to the database.
 - The key ring is kept **outside the database**, so a leaked database dump or backup doesn't contain the keys that decrypt it.
-  - Default: a mounted volume (`/keys`).
+  - Default: a mounted volume (`/keys`) in a container, set with `DataProtection.KeysDirectory` (`HIKYAKU_DATAPROTECTION_KEYSDIRECTORY`). Outside a container the ASP.NET Core default location is used unless the setting is set.
   - Production: Azure Key Vault (`Hikyaku:DataProtection:*` settings), or a mounted directory with stricter permissions.
   - Storing the key ring in the database (the EF Core key store) is deliberately not offered.
 - The API never returns a secret. Responses include a masked form (`https://hooks.zapier.com/hooks/catch/****/****/`) and a `hasSecret` flag. Updating a destination without a new secret keeps the existing one.
@@ -592,6 +592,7 @@ Admins can enter any URL and the server calls it from inside the network, so all
 - **IP filtering at connect time.** A `SocketsHttpHandler.ConnectCallback` resolves the host and rejects loopback, private (RFC 1918, RFC 4193), link-local (including `169.254.169.254` cloud metadata), CGNAT, multicast and unspecified addresses. Filtering when connecting, not when validating the URL, also defeats DNS rebinding.
 - **Exceptions** go through an explicit `Hikyaku:Outbound:AllowedNetworks` list (CIDR), for on-prem webhook receivers.
 - **No redirects** (`AllowAutoRedirect=false`). A 3xx is recorded as `Rejected`.
+- **No HTTP client logging.** The `IHttpClientFactory` default loggers write request URLs, so they're removed from the delivery client.
 - **Timeouts and size limits:** 10s request timeout, 64 KB cap on the response body read, and the body is never stored.
 - **Proxy:** none unless configured.
 - **Zapier preset:** the host must be `hooks.zapier.com`, so a typo can't send data elsewhere.

@@ -42,6 +42,21 @@ public sealed class HikyakuSettings
 
     [ValidateObjectMembers]
     public OutboundSettings Outbound { get; set; } = new();
+
+    /// <summary>When set, payloads link to ServicePulse 2.x, see docs/design.md section 6.4.</summary>
+    public Uri? ServicePulseUrl { get; set; }
+
+    public DataProtectionSettings DataProtection { get; set; } = new();
+}
+
+/// <summary>Where the key ring that encrypts destination secrets is kept, see docs/design.md section 5.4.</summary>
+public sealed class DataProtectionSettings
+{
+    /// <summary>
+    /// A directory outside the database, e.g. a mounted volume. Defaults to <c>/keys</c> in a container and to the
+    /// ASP.NET Core default location otherwise.
+    /// </summary>
+    public string? KeysDirectory { get; set; }
 }
 
 public sealed class DatabaseSettings

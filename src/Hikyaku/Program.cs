@@ -5,6 +5,7 @@ using Hikyaku.Delivery.Outbound;
 using Hikyaku.Messaging;
 using Hikyaku.Messaging.ServiceControlEvents;
 using Hikyaku.Storage;
+using Microsoft.AspNetCore.DataProtection;
 
 var (mode, remainingArgs) = HostingModeParser.Parse(args);
 
@@ -23,7 +24,20 @@ builder.Services.AddSingleton<RuleCache>();
 var outbound = settings.Outbound.ToOptions();
 builder.Services.AddSingleton(outbound);
 builder.Services.AddHttpClient(OutboundHttp.ClientName, client => client.Timeout = outbound.Timeout)
-    .ConfigurePrimaryHttpMessageHandler(() => OutboundHttp.CreateHandler(outbound));
+    .ConfigurePrimaryHttpMessageHandler(() => OutboundHttp.CreateHandler(outbound))
+    .RemoveAllLoggers(); // the default loggers write destination URLs, which are secrets (design section 5.4)
+
+// Destination secrets are encrypted with a key ring kept outside the database (design section 5.4)
+var dataProtection = builder.Services.AddDataProtection().SetApplicationName("Hikyaku");
+var keysDirectory = settings.DataProtection.KeysDirectory
+    ?? (string.Equals(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"), "true", StringComparison.OrdinalIgnoreCase) ? "/keys" : null);
+if (keysDirectory is not null)
+{
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keysDirectory));
+}
+
+builder.Services.AddSingleton<DestinationSecrets>();
+
 var endpointConfiguration = HikyakuEndpointConfiguration.Create(settings, storage);
 
 if (mode != HostingMode.Run)
