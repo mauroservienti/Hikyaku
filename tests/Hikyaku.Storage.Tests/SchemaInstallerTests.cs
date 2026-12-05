@@ -1,0 +1,67 @@
+using NUnit.Framework;
+
+namespace Hikyaku.Storage.Tests;
+
+public class SchemaInstallerTests
+{
+    [Test]
+    public async Task Creates_the_schema_and_tables()
+    {
+        var schema = PostgreSqlDatabase.NewSchema();
+        await using var storage = new StorageConnectionFactory(DatabaseEngine.PostgreSQL, PostgreSqlDatabase.ConnectionString);
+
+        var applied = await SchemaInstaller.Install(storage, schema, commandTimeout: 30);
+
+        Assert.That(applied, Is.EqualTo(new[] { "0001_Initial" }));
+        Assert.That(await Tables(storage, schema), Is.SupersetOf(new[] { "Destinations", "Rules", "SubjectStates", "DeliveryLog", "SchemaVersions" }));
+    }
+
+    [Test]
+    public async Task Applies_each_script_once()
+    {
+        var schema = PostgreSqlDatabase.NewSchema();
+        await using var storage = new StorageConnectionFactory(DatabaseEngine.PostgreSQL, PostgreSqlDatabase.ConnectionString);
+
+        await SchemaInstaller.Install(storage, schema, commandTimeout: 30);
+        var second = await SchemaInstaller.Install(storage, schema, commandTimeout: 30);
+
+        Assert.That(second, Is.Empty);
+    }
+
+    [Test]
+    public void Scripts_are_numbered_without_gaps()
+    {
+        var versions = SchemaInstaller.Scripts(DatabaseEngine.PostgreSQL).Select(script => script.Version).ToArray();
+
+        Assert.That(versions, Is.EqualTo(Enumerable.Range(1, versions.Length)));
+    }
+
+    [Test]
+    public async Task Refuses_an_engine_without_scripts()
+    {
+        await using var storage = new StorageConnectionFactory(DatabaseEngine.SQLServer, "Server=unused");
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => SchemaInstaller.Install(storage, "hikyaku", commandTimeout: 30));
+    }
+
+    static async Task<List<string>> Tables(StorageConnectionFactory storage, string schema)
+    {
+        await using var connection = storage.CreateConnection();
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT table_name FROM information_schema.tables WHERE table_schema = @schema";
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = "@schema";
+        parameter.Value = schema;
+        command.Parameters.Add(parameter);
+
+        var tables = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            tables.Add(reader.GetString(0));
+        }
+
+        return tables;
+    }
+}

@@ -10,14 +10,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Hikyaku.Storage\Hikyaku.Storage.csproj" />
     <ProjectReference Include="..\Hikyaku.Transports\Hikyaku.Transports.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Data.SqlClient" />
     <PackageReference Include="NServiceBus" />
     <PackageReference Include="NServiceBus.Persistence.Sql" />
-    <PackageReference Include="Npgsql" />
     <PackageReference Include="ServiceControl.Contracts" />
   </ItemGroup>
 

@@ -35,7 +35,7 @@ static class HikyakuEndpointConfiguration
         // No auditing: processing these events must not show up in ServiceControl audit data
 
         var persistence = endpointConfiguration.UsePersistence<SqlPersistence>();
-        if (storage.StorageType == DatabaseEngine.PostgreSQL)
+        if (storage.Engine == DatabaseEngine.PostgreSQL)
         {
             var dialect = persistence.SqlDialect<SqlDialect.PostgreSql>();
             dialect.Schema(settings.Database.Schema);

@@ -9,15 +9,15 @@ var builder = WebApplication.CreateBuilder(remainingArgs);
 builder.Configuration.AddHikyakuEnvironmentVariables();
 var settings = builder.AddHikyakuSettings();
 
-var storage = new StorageConnectionFactory(settings);
+var storage = new StorageConnectionFactory(settings.StorageType!.Value, settings.Database.ConnectionString);
 builder.Services.AddSingleton(storage);
 var endpointConfiguration = HikyakuEndpointConfiguration.Create(settings, storage);
 
 if (mode != HostingMode.Run)
 {
-    // Setup creates the schema, then the NServiceBus installers create the queues and the outbox table in it.
-    // Only these modes need rights to create queues or change the schema.
-    await DatabaseSchema.CreateIfMissing(storage, settings.Database.Schema, settings.Database.CommandTimeout);
+    // Setup creates the schema and Hikyaku's tables, then the NServiceBus installers create the queues and the
+    // outbox table. Only these modes need rights to create queues or change the schema.
+    await SchemaInstaller.Install(storage, settings.Database.Schema, settings.Database.CommandTimeout);
 }
 
 // The two setup modes need different NServiceBus APIs:

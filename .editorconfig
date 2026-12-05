@@ -35,3 +35,5 @@ dotnet_naming_style.camel_case.capitalization = camel_case
 [tests/**.cs]
 # Test names use underscores for readability
 dotnet_diagnostic.CA1707.severity = none
+# Inline expected arrays read better in assertions
+dotnet_diagnostic.CA1861.severity = none

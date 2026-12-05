@@ -321,7 +321,7 @@ If recording the entry fails too, e.g. because the database is down, the failure
 
 1. **Use ServiceControl's names and values.** Admins copy the `TransportType` and connection string from the ServiceControl Error instance. Hikyaku understands the same values and the same ServiceControl-specific connection string options ([docs](https://docs.particular.net/servicecontrol/transports)). This also guarantees a matching topology: RabbitMQ routing, the Azure Service Bus topic layout, the SQL subscription table.
 2. **Transport settings come from configuration only.** That means environment variables, `appsettings.json`, or a mounted secret file, never the UI or the database. The endpoint can't depend on its own database for startup, and the connection string never reaches a browser. The UI shows the transport type and connection health only.
-3. **Hikyaku doesn't create queues or tables in normal operation.** Like ServiceControl containers, it has a **setup mode** (`--setup`). Setup mode creates queues and transport infrastructure, the outbox table and Hikyaku's tables (EF Core migrations), then exits. Normal runs need only send/receive/subscribe rights on the transport and data read/write rights on the database. Deployments that don't want a separate setup step can use `--setup-and-run`, as with ServiceControl (section 9).
+3. **Hikyaku doesn't create queues or tables in normal operation.** Like ServiceControl containers, it has a **setup mode** (`--setup`). Setup mode creates queues and transport infrastructure, the outbox table and Hikyaku's tables (versioned SQL scripts, see 4.7), then exits. Normal runs need only send/receive/subscribe rights on the transport and data read/write rights on the database. Deployments that don't want a separate setup step can use `--setup-and-run`, as with ServiceControl (section 9).
 4. **Hikyaku reports its own health.** Transport, database, ServiceControl events and deliveries are checked continuously and shown on a health page (7.1), not only in logs.
 
 ### 4.2 Settings
@@ -475,6 +475,7 @@ The outbox needs an NServiceBus persistence. SQL Persistence doesn't support SQL
 
 Notes:
 
+- **Schema changes are versioned SQL scripts, not EF Core migrations.** EF Core migrations write the schema name into each migration when it's generated, which conflicts with a configurable `Database.Schema`. Setup applies the scripts in `Hikyaku.Storage/Scripts/{engine}` in order, replacing a `{schema}` placeholder, and records each applied version in a `SchemaVersions` table. EF Core is still used for data access, with the schema set at runtime.
 - **Sharing a database is fine, sharing a schema isn't.** Hikyaku can use the same database server, or the same database, as ServiceControl or the SQL Server transport. Keep the `hikyaku` schema separate so permissions and backups can be scoped.
 - **Authentication in the cloud:**
   - SQL Server: use `Authentication=Active Directory Managed Identity` (or another Microsoft Entra mode supported by `Microsoft.Data.SqlClient`) in the connection string.
@@ -716,7 +717,7 @@ Orchestrator probes, anonymous and minimal: `GET /health` (liveness) and `GET /h
 | --- | --- | --- |
 | Instance | Version, uptime, transport type, endpoint name, storage type | |
 | Transport | Connected, input queue, time of the last message received | Unhealthy: the endpoint isn't running or the transport is unreachable |
-| Database | Reachable, round-trip time, schema migrations up to date | Unhealthy: unreachable or migrations pending |
+| Database | Reachable, round-trip time, schema scripts up to date | Unhealthy: unreachable or scripts pending |
 | ServiceControl | Last event received, per event type; `ServiceControl.Url` reachable; error queue guard result (4.2) | Degraded: no event for `Health.NoEventsWarningAfter` (default 24 hours). Unhealthy: the error queue tripwire fired |
 | Deliveries | Per destination: last success, last failure, consecutive failures, counts by outcome for the last hour and 24 hours, deliveries waiting on throttling (3.5) | Degraded: a destination has `Health.ConsecutiveFailuresWarning` (default 5) consecutive failures |
 | Error queue | Unacknowledged entries in `hikyaku.error` (3.6), with a link to the list | Degraded: any unacknowledged entry |
@@ -776,7 +777,7 @@ src/
   Hikyaku/                    ASP.NET Core host: API, NServiceBus endpoint, SPA hosting, CLI modes
   Hikyaku.Transports/         TransportFactory, ServiceControl connection-string parsers
   Hikyaku.Delivery/           Notification model, payload rendering, SSRF-guarded HttpClient, recoverability policy
-  Hikyaku.Storage/            EF Core context bound to the SQL Persistence session, migrations for SQL Server and PostgreSQL
+  Hikyaku.Storage/            EF Core context bound to the SQL Persistence session, schema scripts for SQL Server and PostgreSQL
   ui/                         Vue 3 + TypeScript SPA
 tools/
   Hikyaku.DevPublisher/       Publishes sample ServiceControl.Contracts events on the Learning transport
