@@ -7,7 +7,9 @@ namespace Hikyaku.Storage.Tests;
 /// <summary>
 /// The cases from docs/design.md section 3.3. Each call runs in its own context and transaction, like a handler.
 /// </summary>
-public class SubjectStateTrackerTests
+[TestFixture(DatabaseEngine.PostgreSQL)]
+[TestFixture(DatabaseEngine.SQLServer)]
+public class SubjectStateTrackerTests(DatabaseEngine engine)
 {
     static readonly DateTimeOffset T0 = new(2026, 12, 5, 9, 0, 0, TimeSpan.Zero);
     static readonly DateTimeOffset T1 = T0.AddMinutes(1);
@@ -21,8 +23,8 @@ public class SubjectStateTrackerTests
     [SetUp]
     public async Task SetUp()
     {
-        schema = PostgreSqlDatabase.NewSchema();
-        storage = new StorageConnectionFactory(DatabaseEngine.PostgreSQL, PostgreSqlDatabase.ConnectionString);
+        schema = TestDatabases.NewSchema();
+        storage = TestDatabases.Storage(engine);
         await SchemaInstaller.Install(storage, schema, commandTimeout: 30);
     }
 
@@ -41,7 +43,7 @@ public class SubjectStateTrackerTests
         Assert.That(await Track(t => t.MessageFailed("f-1", T1)), Is.False);
     }
 
-    // ServiceControl's timestamps have 100 ns precision; PostgreSQL stores microseconds
+    // ServiceControl's timestamps have 100 ns precision; PostgreSQL stores microseconds, and both engines must agree
     [Test]
     public async Task Skips_a_resent_MessageFailed_with_a_sub_microsecond_timestamp()
     {
@@ -167,7 +169,7 @@ public class SubjectStateTrackerTests
     {
         await using (var connection = await Open())
         await using (var transaction = await connection.BeginTransactionAsync())
-        await using (var db = HikyakuDbContext.Create(DatabaseEngine.PostgreSQL, schema, connection, transaction))
+        await using (var db = HikyakuDbContext.Create(engine, schema, connection, transaction))
         {
             await new SubjectStateTracker(db, time).MessageFailed("f-1", T1);
             await transaction.RollbackAsync();
@@ -180,7 +182,7 @@ public class SubjectStateTrackerTests
     {
         await using var connection = await Open();
         await using var transaction = await connection.BeginTransactionAsync();
-        await using var db = HikyakuDbContext.Create(DatabaseEngine.PostgreSQL, schema, connection, transaction);
+        await using var db = HikyakuDbContext.Create(engine, schema, connection, transaction);
 
         var result = await action(new SubjectStateTracker(db, time));
 

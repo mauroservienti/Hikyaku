@@ -4,7 +4,9 @@ using NUnit.Framework;
 
 namespace Hikyaku.Storage.Tests;
 
-public class HikyakuDbContextTests
+[TestFixture(DatabaseEngine.PostgreSQL)]
+[TestFixture(DatabaseEngine.SQLServer)]
+public class HikyakuDbContextTests(DatabaseEngine engine)
 {
     string schema = "";
     StorageConnectionFactory storage = null!;
@@ -12,8 +14,8 @@ public class HikyakuDbContextTests
     [SetUp]
     public async Task SetUp()
     {
-        schema = PostgreSqlDatabase.NewSchema();
-        storage = new StorageConnectionFactory(DatabaseEngine.PostgreSQL, PostgreSqlDatabase.ConnectionString);
+        schema = TestDatabases.NewSchema();
+        storage = TestDatabases.Storage(engine);
         await SchemaInstaller.Install(storage, schema, commandTimeout: 30);
     }
 
@@ -27,7 +29,7 @@ public class HikyakuDbContextTests
         var now = DateTimeOffset.UtcNow;
 
         await using (var connection = storage.CreateConnection())
-        await using (var context = HikyakuDbContext.Create(DatabaseEngine.PostgreSQL, schema, connection))
+        await using (var context = HikyakuDbContext.Create(engine, schema, connection))
         {
             var destination = new Destination
             {
@@ -53,7 +55,7 @@ public class HikyakuDbContextTests
         }
 
         await using (var connection = storage.CreateConnection())
-        await using (var context = HikyakuDbContext.Create(DatabaseEngine.PostgreSQL, schema, connection))
+        await using (var context = HikyakuDbContext.Create(engine, schema, connection))
         {
             var loaded = await context.Destinations.Include(d => d.Rules).SingleAsync(d => d.Id == destinationId);
 
@@ -73,7 +75,7 @@ public class HikyakuDbContextTests
         await connection.OpenAsync();
 
         await using (var transaction = await connection.BeginTransactionAsync())
-        await using (var context = HikyakuDbContext.Create(DatabaseEngine.PostgreSQL, schema, connection, transaction))
+        await using (var context = HikyakuDbContext.Create(engine, schema, connection, transaction))
         {
             context.DeliveryLog.Add(new DeliveryLogEntry
             {
@@ -88,7 +90,7 @@ public class HikyakuDbContextTests
             await transaction.RollbackAsync();
         }
 
-        await using var check = HikyakuDbContext.Create(DatabaseEngine.PostgreSQL, schema, connection);
+        await using var check = HikyakuDbContext.Create(engine, schema, connection);
         Assert.That(await check.DeliveryLog.CountAsync(), Is.Zero);
     }
 
@@ -96,7 +98,7 @@ public class HikyakuDbContextTests
     public async Task Detects_concurrent_subject_state_updates()
     {
         await using (var connection = storage.CreateConnection())
-        await using (var context = HikyakuDbContext.Create(DatabaseEngine.PostgreSQL, schema, connection))
+        await using (var context = HikyakuDbContext.Create(engine, schema, connection))
         {
             context.SubjectStates.Add(new SubjectState { Kind = "FailedMessage", SubjectKey = "1", LastEventType = "MessageFailed", Version = 1, UpdatedAt = DateTimeOffset.UtcNow });
             await context.SaveChangesAsync();
@@ -104,8 +106,8 @@ public class HikyakuDbContextTests
 
         await using var firstConnection = storage.CreateConnection();
         await using var secondConnection = storage.CreateConnection();
-        await using var first = HikyakuDbContext.Create(DatabaseEngine.PostgreSQL, schema, firstConnection);
-        await using var second = HikyakuDbContext.Create(DatabaseEngine.PostgreSQL, schema, secondConnection);
+        await using var first = HikyakuDbContext.Create(engine, schema, firstConnection);
+        await using var second = HikyakuDbContext.Create(engine, schema, secondConnection);
 
         var firstState = await first.SubjectStates.SingleAsync();
         var secondState = await second.SubjectStates.SingleAsync();
