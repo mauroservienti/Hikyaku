@@ -23,7 +23,7 @@ static class SampleEvents
             EndpointName = "Sales",
             Host = "sales-01",
             HostId = HostId,
-            RestoredAt = Now,
+            RestoredAt = Now.AddMinutes(1),
         },
         [nameof(CustomCheckFailed)] = () => new CustomCheckFailed
         {
@@ -42,7 +42,7 @@ static class SampleEvents
             EndpointName = "Billing",
             Host = "billing-01",
             HostId = HostId,
-            SucceededAt = Now,
+            SucceededAt = Now.AddMinutes(1),
         },
         [nameof(FailedMessagesArchived)] = () => new FailedMessagesArchived { FailedMessagesIds = [FailedMessageId, Guid.NewGuid().ToString()] },
         [nameof(FailedMessagesUnArchived)] = () => new FailedMessagesUnArchived { FailedMessagesIds = [FailedMessageId] },
