@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Hikyaku.Delivery.Payload;
+using Hikyaku.Storage;
 using Hikyaku.Storage.Entities;
 using NUnit.Framework;
 using ServiceControl.Contracts;
@@ -10,9 +11,11 @@ namespace Hikyaku.AcceptanceTests;
 /// <summary>
 /// End-to-end delivery: ServiceControl events in, HTTP requests out, with Hikyaku running as it does in production.
 /// </summary>
+[TestFixture(DatabaseEngine.PostgreSQL)]
+[TestFixture(DatabaseEngine.SQLServer)]
 [Parallelizable(ParallelScope.Children)]
 [FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
-public class DeliveryTests
+public class DeliveryTests(DatabaseEngine engine)
 {
     const string SigningSecret = "acceptance-signing-secret";
     const string ApiKey = "acceptance-api-key";
@@ -44,7 +47,7 @@ public class DeliveryTests
     [Test]
     public async Task Delivers_a_failed_message_to_a_webhook()
     {
-        scenario = await AcceptanceScenario.Start();
+        scenario = await AcceptanceScenario.Start(engine);
         var url = scenario.Receiver.UrlFor(204);
         var destinationId = await scenario.AddWebhook(url, ["MessageFailed"], SigningSecret, new Dictionary<string, string> { ["X-Api-Key"] = ApiKey });
         var failedMessageId = Guid.NewGuid().ToString();
@@ -80,7 +83,7 @@ public class DeliveryTests
     [Test]
     public async Task Notifies_once_when_ServiceControl_resends_an_event()
     {
-        scenario = await AcceptanceScenario.Start();
+        scenario = await AcceptanceScenario.Start(engine);
         var url = scenario.Receiver.UrlFor(204);
         await scenario.AddWebhook(url, ["MessageFailed"]);
         var failedMessageId = Guid.NewGuid().ToString();
@@ -103,7 +106,7 @@ public class DeliveryTests
     [Test]
     public async Task Sends_events_only_to_destinations_whose_rules_match()
     {
-        scenario = await AcceptanceScenario.Start();
+        scenario = await AcceptanceScenario.Start(engine);
         var failures = scenario.Receiver.UrlFor(204, "failures");
         var heartbeats = scenario.Receiver.UrlFor(204, "heartbeats");
         var failuresId = await scenario.AddWebhook(failures, ["MessageFailed"]);
@@ -125,7 +128,7 @@ public class DeliveryTests
     [Test]
     public async Task Records_a_rejection_without_retrying()
     {
-        scenario = await AcceptanceScenario.Start();
+        scenario = await AcceptanceScenario.Start(engine);
         var url = scenario.Receiver.UrlFor(400);
         await scenario.AddWebhook(url, ["MessageFailed"]);
 
@@ -146,7 +149,7 @@ public class DeliveryTests
     [Test]
     public async Task Retries_failing_deliveries_then_moves_them_to_the_error_queue()
     {
-        scenario = await AcceptanceScenario.Start();
+        scenario = await AcceptanceScenario.Start(engine);
         var url = scenario.Receiver.UrlFor(503);
         var destinationId = await scenario.AddWebhook(url, ["MessageFailed"]);
 
@@ -175,7 +178,7 @@ public class DeliveryTests
     [Test]
     public async Task Blocks_deliveries_to_internal_addresses()
     {
-        scenario = await AcceptanceScenario.Start(allowLoopback: false);
+        scenario = await AcceptanceScenario.Start(engine, allowLoopback: false);
         var url = scenario.Receiver.UrlFor(204);
         await scenario.AddWebhook(url, ["MessageFailed"]);
 
