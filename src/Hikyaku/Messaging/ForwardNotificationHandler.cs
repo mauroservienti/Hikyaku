@@ -31,6 +31,8 @@ sealed partial class ForwardNotificationHandler(
         var notification = message.Notification;
         var attempt = Attempt(context);
 
+        // The fan-out already skips disabled destinations, but this message may have waited in the queue or for a
+        // delayed retry since then. Check again, so disabling or deleting a destination stops its queued deliveries.
         var destination = await db.Destinations.AsNoTracking().SingleOrDefaultAsync(d => d.Id == message.DestinationId, context.CancellationToken).ConfigureAwait(false);
         if (destination is not { Enabled: true })
         {
