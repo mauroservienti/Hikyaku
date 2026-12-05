@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Hikyaku/Hikyaku.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Hikyaku.Tests/Hikyaku.Tests.csproj" />
+  </Folder>
+</Solution>
