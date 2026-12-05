@@ -38,6 +38,7 @@ public sealed class ErrorQueueEntry
     public string? AcknowledgedBy { get; set; }
 }
 
+/// <remarks>Stored by name: values can be reordered or added, but not renamed.</remarks>
 public enum ErrorQueueEntryKind
 {
     Delivery,
