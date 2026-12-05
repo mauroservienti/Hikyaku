@@ -74,7 +74,8 @@ public static class OutboundHttp
         var allowed = addresses.Where(policy.IsAllowed).ToArray();
         if (allowed.Length == 0)
         {
-            throw new OutboundRequestBlockedException($"'{endPoint.Host}' resolves only to addresses deliveries may not reach. Add the network to Outbound:AllowedNetworks to allow it.");
+            // The host isn't named: destination URLs are secrets (section 5.4)
+            throw new OutboundRequestBlockedException("The destination resolves only to addresses deliveries may not reach. Add the network to Outbound:AllowedNetworks to allow it.");
         }
 
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };

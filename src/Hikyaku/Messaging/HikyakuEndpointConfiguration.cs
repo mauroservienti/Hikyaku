@@ -31,6 +31,7 @@ static class HikyakuEndpointConfiguration
         endpointConfiguration.Conventions().DefiningEventsAs(IsEvent);
 
         endpointConfiguration.SendFailedMessagesTo(settings.ErrorQueue);
+        endpointConfiguration.Recoverability().CustomPolicy(DeliveryRecoverability.Policy);
         endpointConfiguration.LimitMessageProcessingConcurrencyTo(settings.MaximumConcurrencyLevel);
         // No auditing: processing these events must not show up in ServiceControl audit data
 
