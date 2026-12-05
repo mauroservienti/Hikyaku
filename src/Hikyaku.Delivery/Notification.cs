@@ -41,10 +41,14 @@ public sealed record Notification
     public int? MessageCount { get; init; }
 }
 
+/// <remarks>
+/// The values are explicit because they travel as numbers in queued messages, which can wait for hours, and because
+/// rules compare them against a minimum severity. Never change a value; the gaps leave room for new levels.
+/// </remarks>
 public enum Severity
 {
-    Info,
-    Resolved,
-    Warning,
-    Error,
+    Info = 10,
+    Resolved = 20,
+    Warning = 30,
+    Error = 40,
 }
