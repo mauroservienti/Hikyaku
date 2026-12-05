@@ -13,6 +13,7 @@ public sealed partial class SubjectStateTracker
     /// </summary>
     public async Task<bool> MessageFailed(string failedMessageId, DateTimeOffset timeOfFailure, CancellationToken cancellationToken = default)
     {
+        timeOfFailure = ToStoredPrecision(timeOfFailure);
         var state = await Find(FailedMessageKind, failedMessageId, cancellationToken).ConfigureAwait(false);
         if (state is not null && state.Generation >= timeOfFailure)
         {

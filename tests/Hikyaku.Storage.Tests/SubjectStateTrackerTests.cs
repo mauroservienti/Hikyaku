@@ -41,6 +41,34 @@ public class SubjectStateTrackerTests
         Assert.That(await Track(t => t.MessageFailed("f-1", T1)), Is.False);
     }
 
+    // ServiceControl's timestamps have 100 ns precision; PostgreSQL stores microseconds
+    [Test]
+    public async Task Skips_a_resent_MessageFailed_with_a_sub_microsecond_timestamp()
+    {
+        var failedAt = T1.AddTicks(7);
+        await Track(t => t.MessageFailed("f-1", failedAt));
+
+        Assert.That(await Track(t => t.MessageFailed("f-1", failedAt)), Is.False);
+    }
+
+    [Test]
+    public async Task Skips_a_resent_heartbeat_event_with_a_sub_microsecond_timestamp()
+    {
+        var detectedAt = T1.AddTicks(7);
+        await Track(t => t.EndpointEvent("Sales", HostId, "HeartbeatStopped", detectedAt));
+
+        Assert.That(await Track(t => t.EndpointEvent("Sales", HostId, "HeartbeatStopped", detectedAt)), Is.False);
+    }
+
+    [Test]
+    public async Task Treats_failures_within_the_same_microsecond_as_one()
+    {
+        await Track(t => t.MessageFailed("f-1", T1.AddTicks(1)));
+
+        // Both round down to T1: the same failure as far as the stored state can tell
+        Assert.That(await Track(t => t.MessageFailed("f-1", T1.AddTicks(9))), Is.False);
+    }
+
     [Test]
     public async Task Notifies_a_resent_MessageFailed_that_shows_a_newer_failure()
     {
