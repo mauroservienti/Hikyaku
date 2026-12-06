@@ -91,6 +91,7 @@ var app = builder.Build();
 errorQueueRecorder = app.Services.GetRequiredService<ErrorQueueRecorder>();
 
 app.LogAuthenticationMode(settings, identityProvider);
+app.LogTransportWarnings(settings);
 
 app.UseSecurityHeaders(identityProvider);
 app.UseSpaFiles();

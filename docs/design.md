@@ -402,9 +402,10 @@ Compiling the files in via a git submodule pinned to a ServiceControl release is
 
 #### RabbitMQ
 
-- Supported ServiceControl options: `UseExternalAuthMechanism`, `DisableRemoteCertificateValidation` (logs a warning), `ManagementApiUrl`, `ManagementApiUserName`, `ManagementApiPassword`, `ValidateDeliveryLimits`.
+- Supported ServiceControl options: `UseExternalAuthMechanism`, `DisableRemoteCertificateValidation` (logs a warning), `ManagementApiUrl`, `ManagementApiUserName`, `ManagementApiPassword`, `ValidateDeliveryLimits`. They're read as ServiceControl reads them: a missing or unparsable flag counts as `false`, except `ValidateDeliveryLimits`, which defaults to `true`. An `amqp://` or `amqps://` URI carries no options. Without `ManagementApiUrl`, the transport infers the management API from the broker address.
+- ServiceControl's older type names and the retired `RabbitMQ.ConventionalRouting` and `RabbitMQ.DirectRouting` values are accepted and mapped to the classic-queue types, as ServiceControl migrates them.
 - Exchanges and queues are durable, as ServiceControl requires.
-- Setup mode creates the delayed-delivery infrastructure that retries depend on.
+- Unlike ServiceControl, which turns it off, delayed delivery stays on: Hikyaku's retries need it. Setup mode creates its infrastructure.
 
 #### Azure Service Bus
 

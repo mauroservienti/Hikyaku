@@ -53,6 +53,8 @@ public sealed class TestDatabases
     [OneTimeTearDown]
     public async Task Stop()
     {
+        await TestBroker.Stop();
+
         if (postgreSql is not null)
         {
             await postgreSql.DisposeAsync();
