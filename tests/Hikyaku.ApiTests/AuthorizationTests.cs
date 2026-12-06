@@ -88,6 +88,23 @@ public class AuthorizationTests(DatabaseEngine engine)
         Assert.That(response.StatusCode, Is.EqualTo(expected));
     }
 
+    [TestCase("reader", new[] { "reader" })]
+    [TestCase("Writer", new[] { "writer" })]
+    [TestCase("operator", new string[0])]
+    public async Task Tells_the_user_their_roles(string role, string[] expected)
+    {
+        using var response = await Send(HttpMethod.Get, new Uri("/api/me", UriKind.Relative), Token(role));
+        var me = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), "even without a role");
+            Assert.That(me.GetProperty("subjectId").GetString(), Is.EqualTo("user-1"));
+            Assert.That(me.GetProperty("name").GetString(), Is.EqualTo("ada"));
+            Assert.That(me.GetProperty("roles").EnumerateArray().Select(r => r.GetString()), Is.EqualTo(expected));
+        }
+    }
+
     [Test]
     public async Task Refuses_a_token_without_roles()
     {
@@ -117,8 +134,14 @@ public class AuthorizationTests(DatabaseEngine engine)
         await using var open = await ApiHost.Start(engine, authenticationEnabled: true, settings: identityProvider.Settings());
 
         using var response = await open.Client.SendAsync(Request(HttpMethod.Get, AuditLog, Token("reader")));
+        using var me = await open.Client.SendAsync(Request(HttpMethod.Get, new Uri("/api/me", UriKind.Relative), Token("reader")));
+        var roles = (await me.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("roles").EnumerateArray().Select(r => r.GetString());
 
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(roles, Is.EqualTo(new[] { "admin" }));
+        }
     }
 
     string Token(string role) => identityProvider.Token(new Dictionary<string, object?> { ["roles"] = new[] { role } });

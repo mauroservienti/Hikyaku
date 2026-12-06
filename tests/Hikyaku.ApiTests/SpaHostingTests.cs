@@ -93,7 +93,7 @@ public class SpaHostingTests(DatabaseEngine engine)
             Assert.That(policy, Does.Contain("default-src 'self'"));
             Assert.That(policy, Does.Contain("connect-src 'self' https://login.example.com"), "token requests go to the identity provider");
             Assert.That(policy, Does.Contain("frame-src 'self' https://login.example.com"), "silent renewal uses a hidden frame");
-            Assert.That(policy, Does.Contain("frame-ancestors 'none'"));
+            Assert.That(policy, Does.Contain("frame-ancestors 'self'"), "other sites can't frame Hikyaku, but the renewal frame can load");
             Assert.That(response.Headers.GetValues("X-Content-Type-Options"), Is.EqualTo(new[] { "nosniff" }));
             Assert.That(response.Headers.GetValues("Referrer-Policy"), Is.EqualTo(new[] { "no-referrer" }));
         }

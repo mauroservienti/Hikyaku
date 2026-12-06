@@ -33,7 +33,8 @@ static class SpaHosting
 
     /// <summary>
     /// Scripts, styles and data from Hikyaku only. The identity provider is allowed for the token requests and for
-    /// the hidden frame that renews tokens when refresh tokens aren't allowed (section 5.2). No page may frame Hikyaku.
+    /// the hidden frame that renews tokens when refresh tokens aren't allowed (section 5.2). Only Hikyaku may frame
+    /// its pages: that hidden frame ends on Hikyaku's renewal page, so <c>'none'</c> would block it.
     /// </summary>
     internal static string ContentSecurityPolicy(IdentityProvider? identityProvider)
     {
@@ -49,7 +50,7 @@ static class SpaHosting
             "object-src 'none'",
             "base-uri 'self'",
             "form-action 'self'",
-            "frame-ancestors 'none'");
+            "frame-ancestors 'self'");
     }
 
     public static void UseSpaFiles(this WebApplication app) =>

@@ -614,8 +614,8 @@ Every create, update or delete of a destination or rule, and every acknowledgeme
 ### 5.8 HTTP hardening
 
 - **TLS:** Kestrel HTTPS with a certificate, or a reverse proxy. Forwarded-headers settings mirror ServiceControl's (`ForwardedHeaders.Enabled`, `TrustAllProxies`, `KnownProxies`, `KnownNetworks`); production docs recommend `TrustAllProxies=false`.
-- **Headers:** strict CSP (`default-src 'self'`, plus `connect-src` for the IdP), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `frame-ancestors 'none'`, and HSTS when HTTPS is on.
-- **Anonymous endpoints:** only `/health`, `/health/ready`, `/api/auth/configuration` and the SPA static files.
+- **Headers:** strict CSP (`default-src 'self'`, plus `connect-src` and `frame-src` for the IdP), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `frame-ancestors 'self'`, and HSTS when HTTPS is on. `frame-ancestors` is `'self'` rather than `'none'` because the hidden frame that renews tokens without a refresh token ends on a Hikyaku page.
+- **Anonymous endpoints:** only `/health`, `/health/ready`, `/api/auth/configuration` and the SPA static files. `/api/me` needs a token but no role, so the UI can tell a user without a role what's missing.
 
 ### 5.9 Outbound authenticity
 
@@ -701,6 +701,7 @@ All under `/api`, JSON, bearer auth unless noted.
 | Method & path | Role | Purpose |
 | --- | --- | --- |
 | `GET /auth/configuration` | anonymous | SPA OIDC settings |
+| `GET /me` | any signed-in user | Subject ID, name and the roles Hikyaku derived from the token |
 | `GET /health-report` | reader | Detailed health, see 7.1 |
 | `GET /error-queue`, `POST /error-queue/{id}/acknowledge` | reader / writer | Entries recorded in 3.6 |
 | `GET /destinations`, `GET /destinations/{id}` | reader | Secrets masked |

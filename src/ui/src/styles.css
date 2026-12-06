@@ -168,3 +168,14 @@ label {
 .status-Unhealthy {
   color: var(--color-unhealthy);
 }
+
+.app-user {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: #fff;
+}
+
+.app-user button {
+  padding: 0.2rem 0.6rem;
+}
