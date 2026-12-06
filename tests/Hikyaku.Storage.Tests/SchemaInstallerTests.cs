@@ -2,13 +2,15 @@ using NUnit.Framework;
 
 namespace Hikyaku.Storage.Tests;
 
-public class SchemaInstallerTests
+[TestFixture(DatabaseEngine.PostgreSQL)]
+[TestFixture(DatabaseEngine.SQLServer)]
+public class SchemaInstallerTests(DatabaseEngine engine)
 {
     [Test]
     public async Task Creates_the_schema_and_tables()
     {
-        var schema = PostgreSqlDatabase.NewSchema();
-        await using var storage = new StorageConnectionFactory(DatabaseEngine.PostgreSQL, PostgreSqlDatabase.ConnectionString);
+        var schema = TestDatabases.NewSchema();
+        await using var storage = TestDatabases.Storage(engine);
 
         var applied = await SchemaInstaller.Install(storage, schema, commandTimeout: 30);
 
@@ -19,8 +21,8 @@ public class SchemaInstallerTests
     [Test]
     public async Task Applies_each_script_once()
     {
-        var schema = PostgreSqlDatabase.NewSchema();
-        await using var storage = new StorageConnectionFactory(DatabaseEngine.PostgreSQL, PostgreSqlDatabase.ConnectionString);
+        var schema = TestDatabases.NewSchema();
+        await using var storage = TestDatabases.Storage(engine);
 
         await SchemaInstaller.Install(storage, schema, commandTimeout: 30);
         var second = await SchemaInstaller.Install(storage, schema, commandTimeout: 30);
@@ -31,15 +33,23 @@ public class SchemaInstallerTests
     [Test]
     public void Scripts_are_numbered_without_gaps()
     {
-        var versions = SchemaInstaller.Scripts(DatabaseEngine.PostgreSQL).Select(script => script.Version).ToArray();
+        var versions = SchemaInstaller.Scripts(engine).Select(script => script.Version).ToArray();
 
         Assert.That(versions, Is.EqualTo(Enumerable.Range(1, versions.Length)));
     }
 
     [Test]
+    public void Has_the_same_scripts_as_the_other_engine()
+    {
+        var other = engine == DatabaseEngine.PostgreSQL ? DatabaseEngine.SQLServer : DatabaseEngine.PostgreSQL;
+
+        Assert.That(SchemaInstaller.Scripts(engine).Select(script => script.Name), Is.EqualTo(SchemaInstaller.Scripts(other).Select(script => script.Name)));
+    }
+
+    [Test]
     public async Task Refuses_an_engine_without_scripts()
     {
-        await using var storage = new StorageConnectionFactory(DatabaseEngine.SQLServer, "Server=unused");
+        await using var storage = new StorageConnectionFactory((DatabaseEngine)99, "Server=unused");
 
         await Assert.ThrowsAsync<NotSupportedException>(() => SchemaInstaller.Install(storage, "hikyaku", commandTimeout: 30));
     }
