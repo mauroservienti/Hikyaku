@@ -179,3 +179,78 @@ label {
 .app-user button {
   padding: 0.2rem 0.6rem;
 }
+
+.page-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.page-title h1 {
+  margin-bottom: 1rem;
+}
+
+a.button {
+  text-decoration: none;
+  color: inherit;
+}
+
+a.button.primary {
+  background: var(--color-brand);
+  color: #fff;
+}
+
+.form {
+  max-width: 40rem;
+}
+
+.form fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.form input:not([type='checkbox']),
+.form select {
+  width: 100%;
+}
+
+label.checkbox {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-weight: 400;
+}
+
+.hint {
+  font-size: 0.85rem;
+  margin: 0.25rem 0 0;
+}
+
+.field-error {
+  font-size: 0.85rem;
+  margin: 0.25rem 0 0;
+}
+
+.header-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.form-actions {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin-top: 1.25rem;
+}
+
+section {
+  margin-top: 2rem;
+}
+
+section button + button {
+  margin-left: 0.5rem;
+}

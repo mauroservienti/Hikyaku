@@ -8,4 +8,7 @@ export interface NavigationItem {
 }
 
 /** The pages of docs/design.md section 8, in menu order. */
-export const navigation: NavigationItem[] = [{ to: '/', label: 'Health', requires: 'reader' }]
+export const navigation: NavigationItem[] = [
+  { to: '/', label: 'Health', requires: 'reader' },
+  { to: '/destinations', label: 'Destinations', requires: 'reader' },
+]
