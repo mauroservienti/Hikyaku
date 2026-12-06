@@ -12,6 +12,8 @@ static class HikyakuApi
         services.AddApiAuthentication(settings);
         services.AddProblemDetails();
         services.AddScoped<ApiDatabase>();
+        services.AddScoped<AuditTrail>();
+        services.AddSingleton<DestinationEditor>();
         services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     }
 

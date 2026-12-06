@@ -37,8 +37,10 @@ sealed class ApiHost : IAsyncDisposable
 
     public HttpClient Client { get; private set; } = null!;
 
+    public IServiceProvider Services => factory.Services;
+
     /// <summary>The same key ring as Hikyaku, to seed and check encrypted secrets.</summary>
-    public DestinationSecrets Secrets => factory.Services.GetRequiredService<DestinationSecrets>();
+    public DestinationSecrets Secrets => Services.GetRequiredService<DestinationSecrets>();
 
     public static async Task<ApiHost> Start(DatabaseEngine engine, bool authenticationEnabled = false)
     {

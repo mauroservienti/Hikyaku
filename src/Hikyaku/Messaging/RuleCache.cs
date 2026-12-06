@@ -7,7 +7,8 @@ namespace Hikyaku.Messaging;
 
 /// <summary>
 /// Enabled destinations and their enabled rules, cached in memory, see docs/design.md section 6.2. The configuration
-/// API invalidates the cache when it changes rules; until it exists, entries also expire after <see cref="MaxAge"/>.
+/// API invalidates the cache when it changes destinations or rules. Entries also expire after <see cref="MaxAge"/>,
+/// for changes made directly in the database.
 /// </summary>
 sealed partial class RuleCache(HikyakuSettings settings, StorageConnectionFactory storage, TimeProvider timeProvider, ILogger<RuleCache> logger) : IDisposable
 {
