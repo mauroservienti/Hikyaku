@@ -60,4 +60,28 @@ public class RabbitMQTests(DatabaseEngine engine)
             Assert.That(await scenario.ErrorQueueEntries(), Has.Count.EqualTo(1));
         }
     }
+
+    [Test]
+    public async Task Sets_up_a_new_broker_in_a_separate_step()
+    {
+        var connectionString = await TestBroker.NewVirtualHost();
+        var environment = new Dictionary<string, string>
+        {
+            ["HIKYAKU_TRANSPORTTYPE"] = "RabbitMQ.QuorumConventionalRouting",
+            ["HIKYAKU_CONNECTIONSTRING"] = connectionString,
+            ["HIKYAKU_STORAGETYPE"] = engine.ToString(),
+            ["HIKYAKU_DATABASE_CONNECTIONSTRING"] = TestDatabases.ConnectionString(engine),
+            ["HIKYAKU_DATABASE_SCHEMA"] = TestDatabases.NewSchema(),
+            ["HIKYAKU_AUTHENTICATION_ENABLED"] = "false",
+        };
+
+        var (exitCode, output) = await HikyakuProcess.Run(environment, "--setup");
+        var queues = await TestBroker.Queues(connectionString);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exitCode, Is.EqualTo(0), output);
+            Assert.That(queues, Is.SupersetOf(new[] { "Hikyaku", "hikyaku.error" }), output);
+        }
+    }
 }

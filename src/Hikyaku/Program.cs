@@ -51,18 +51,20 @@ builder.Services.AddSingleton(processingActivity);
 var identityProvider = mode == HostingMode.Setup ? null : IdentityProvider.Resolve(settings);
 builder.Services.AddHikyakuApi(settings, identityProvider);
 
+// The API is mapped in every mode, and the health report endpoint needs the monitor. --setup doesn't run it.
+builder.Services.AddSingleton<HealthMonitor>();
+
 if (mode != HostingMode.Setup)
 {
     builder.Services.AddSingleton<RetentionCleanup>();
     builder.Services.AddHostedService(provider => provider.GetRequiredService<RetentionCleanup>());
-    builder.Services.AddSingleton<HealthMonitor>();
     builder.Services.AddHostedService(provider => provider.GetRequiredService<HealthMonitor>());
 }
 
 // The recorder comes from the container, which is built after the endpoint is configured. Messages only fail once
 // the endpoint has started, by which time the container exists.
 ErrorQueueRecorder? errorQueueRecorder = null;
-var endpointConfiguration = HikyakuEndpointConfiguration.Create(settings, storage, (message, cancellationToken) => errorQueueRecorder!.Record(message, cancellationToken), processingActivity);
+var endpointConfiguration = HikyakuEndpointConfiguration.Create(settings, storage, (message, cancellationToken) => errorQueueRecorder!.Record(message, cancellationToken), processingActivity, setupOnly: mode == HostingMode.Setup);
 
 if (mode != HostingMode.Run)
 {
@@ -78,6 +80,9 @@ if (mode != HostingMode.Run)
 //   That's what --setup-and-run needs. It can't serve --setup: the endpoint would start receiving before stopping.
 if (mode == HostingMode.Setup)
 {
+    // The installers API creates the persistence's tables, but leaves the transport's queues and exchanges to
+    // EnableInstallers, which turns on the transport's infrastructure setup
+    endpointConfiguration.EnableInstallers();
     builder.Services.AddNServiceBusInstallers(options => options.ShutdownBehavior = InstallersShutdownBehavior.StopApplication);
 }
 else if (mode == HostingMode.SetupAndRun)

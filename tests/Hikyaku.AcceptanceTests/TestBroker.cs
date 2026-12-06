@@ -56,4 +56,18 @@ static class TestBroker
             throw new InvalidOperationException($"'{string.Join(' ', command)}' failed: {result.Stderr}");
         }
     }
+
+    /// <summary>The queues in the connection string's virtual host.</summary>
+    public static async Task<IReadOnlyList<string>> Queues(string connectionString)
+    {
+        var virtualHost = connectionString.Split(';').Select(part => part.Split('=', 2)).Single(pair => pair[0] == "virtualHost")[1];
+        var container = await Container.Value;
+        var result = await container.ExecAsync(["rabbitmqctl", "list_queues", "-q", "-s", "-p", virtualHost, "name"]);
+        if (result.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"Listing the queues failed: {result.Stderr}");
+        }
+
+        return [.. result.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+    }
 }

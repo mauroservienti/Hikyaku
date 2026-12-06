@@ -29,7 +29,16 @@ sealed class HikyakuProcess : IAsyncDisposable
 
     public string Output => string.Join(Environment.NewLine, output);
 
-    public static async Task<HikyakuProcess> Start(IReadOnlyDictionary<string, string> environment)
+    /// <summary>Runs a command that exits by itself, such as <c>--setup</c>, to the end.</summary>
+    public static async Task<(int ExitCode, string Output)> Run(IReadOnlyDictionary<string, string> environment, string command)
+    {
+        await using var hikyaku = await Start(environment, command, waitUntilHealthy: false);
+        using var timeout = new CancellationTokenSource(StartTimeout);
+        await hikyaku.process.WaitForExitAsync(timeout.Token);
+        return (hikyaku.process.ExitCode, hikyaku.Output);
+    }
+
+    public static async Task<HikyakuProcess> Start(IReadOnlyDictionary<string, string> environment, string command = "--setup-and-run", bool waitUntilHealthy = true)
     {
         var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
@@ -39,7 +48,7 @@ sealed class HikyakuProcess : IAsyncDisposable
             UseShellExecute = false,
         };
         startInfo.ArgumentList.Add(HikyakuPath);
-        startInfo.ArgumentList.Add("--setup-and-run");
+        startInfo.ArgumentList.Add(command);
 
         // Only the variables the test sets, not ones the developer may have exported for local runs
         foreach (var name in startInfo.Environment.Keys.Where(name => name.StartsWith("HIKYAKU_", StringComparison.OrdinalIgnoreCase)).ToList())
@@ -66,6 +75,11 @@ sealed class HikyakuProcess : IAsyncDisposable
         hikyaku.process.Start();
         hikyaku.process.BeginOutputReadLine();
         hikyaku.process.BeginErrorReadLine();
+
+        if (!waitUntilHealthy)
+        {
+            return hikyaku;
+        }
 
         try
         {
