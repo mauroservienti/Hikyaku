@@ -3,6 +3,8 @@ import DestinationEditView from './views/DestinationEditView.vue'
 import DestinationsView from './views/DestinationsView.vue'
 import HealthView from './views/HealthView.vue'
 import NotFoundView from './views/NotFoundView.vue'
+import RuleEditView from './views/RuleEditView.vue'
+import RulesView from './views/RulesView.vue'
 
 /** The pages of docs/design.md section 8. Health is the landing page. */
 export const routes: RouteRecordRaw[] = [
@@ -10,6 +12,9 @@ export const routes: RouteRecordRaw[] = [
   { path: '/destinations', name: 'destinations', component: DestinationsView, meta: { title: 'Destinations' } },
   { path: '/destinations/new', name: 'new-destination', component: DestinationEditView, meta: { title: 'New destination' } },
   { path: '/destinations/:id', name: 'destination', component: DestinationEditView, props: true, meta: { title: 'Destination' } },
+  { path: '/rules', name: 'rules', component: RulesView, meta: { title: 'Rules' } },
+  { path: '/rules/new', name: 'new-rule', component: RuleEditView, meta: { title: 'New rule' } },
+  { path: '/rules/:id', name: 'rule', component: RuleEditView, props: true, meta: { title: 'Rule' } },
   { path: '/:path(.*)*', name: 'not-found', component: NotFoundView, meta: { title: 'Not found' } },
 ]
 

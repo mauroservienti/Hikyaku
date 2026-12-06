@@ -1,22 +1,8 @@
-import type { Destination } from '../api/destinations'
 import { fakeApi, mountPage } from '../testing/fakes'
+import { webhook } from '../testing/fixtures'
 import DestinationEditView from './DestinationEditView.vue'
 import DestinationsView from './DestinationsView.vue'
 
-export const webhook: Destination = {
-  id: 'd1',
-  name: 'Ops',
-  type: 'Webhook',
-  enabled: true,
-  includeExceptionText: false,
-  payloadSchemaVersion: 1,
-  url: 'https://receiver.example.com/••••',
-  hasSigningSecret: true,
-  headers: { 'X-Api-Key': '••••' },
-  secretsReadable: true,
-  createdAt: '2026-03-01T00:00:00Z',
-  updatedAt: '2026-03-01T00:00:00Z',
-}
 
 describe('destinations list', () => {
   it('lists destinations with masked URLs', async () => {

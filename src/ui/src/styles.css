@@ -254,3 +254,13 @@ section {
 section button + button {
   margin-left: 0.5rem;
 }
+
+.checkbox-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.25rem 1rem;
+}
+
+.checkbox-grid label.checkbox {
+  margin: 0;
+}

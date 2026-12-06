@@ -11,4 +11,5 @@ export interface NavigationItem {
 export const navigation: NavigationItem[] = [
   { to: '/', label: 'Health', requires: 'reader' },
   { to: '/destinations', label: 'Destinations', requires: 'reader' },
+  { to: '/rules', label: 'Rules', requires: 'reader' },
 ]

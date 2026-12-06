@@ -191,6 +191,10 @@ async function remove() {
       <p v-if="saveError" class="error">{{ saveError }}</p>
     </form>
 
+    <p v-if="destination">
+      <RouterLink :to="{ path: '/rules', query: { destination: destination.id } }">Rules for this destination</RouterLink>
+    </p>
+
     <section v-if="destination && can('writer')">
       <h2>Test</h2>
       <p class="muted">Sends a sample MessageFailed marked as a test. It's sent once, even to a disabled destination.</p>
