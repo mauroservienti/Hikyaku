@@ -1,4 +1,6 @@
 :root {
+  color-scheme: light dark;
+  --color-background: #fff;
   --color-text: #1b1f24;
   --color-muted: #59636e;
   --color-border: #d1d9e0;
@@ -8,11 +10,28 @@
   --color-healthy: #1a7f37;
   --color-degraded: #9a6700;
   --color-unhealthy: #cf222e;
+  --color-on-brand: #fff;
   --radius: 6px;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 15px;
   line-height: 1.5;
   color: var(--color-text);
+  background: var(--color-background);
+}
+
+/* Follows the operating system's setting. Every colour keeps at least 4.5:1 contrast on the background and the surface. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-background: #0d1117;
+    --color-text: #e6edf3;
+    --color-muted: #9198a1;
+    --color-border: #3d444d;
+    --color-surface: #151b23;
+    --color-link: #4493f8;
+    --color-healthy: #3fb950;
+    --color-degraded: #d29922;
+    --color-unhealthy: #f85149;
+  }
 }
 
 * {
@@ -46,7 +65,7 @@ h2 {
 }
 
 .app-header a {
-  color: #fff;
+  color: var(--color-on-brand);
   text-decoration: none;
 }
 
@@ -103,13 +122,14 @@ button,
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);
+  color: var(--color-text);
   cursor: pointer;
 }
 
 button.primary {
   background: var(--color-brand);
   border-color: var(--color-brand);
-  color: #fff;
+  color: var(--color-on-brand);
 }
 
 button.danger {
@@ -127,6 +147,8 @@ select {
   padding: 0.3rem 0.5rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
+  background: var(--color-background);
+  color: var(--color-text);
 }
 
 label {
@@ -173,7 +195,7 @@ label {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  color: #fff;
+  color: var(--color-on-brand);
 }
 
 .app-user button {
@@ -198,7 +220,7 @@ a.button {
 
 a.button.primary {
   background: var(--color-brand);
-  color: #fff;
+  color: var(--color-on-brand);
 }
 
 .form {
