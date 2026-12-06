@@ -1,15 +1,16 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { createMemoryHistory, createRouter } from 'vue-router'
 import App from './App.vue'
-import { routes } from './router'
-import { setSession, type Role } from './session'
+import type { Role } from './session'
+import { fakeApi, mountPage } from './testing/fakes'
+import { healthyReport, webhook } from './testing/fixtures'
 
 async function mountAt(path: string, roles: Role[] = ['admin']) {
-  setSession(true, { subjectId: 'user-1', name: 'ada', roles })
-  const router = createRouter({ history: createMemoryHistory(), routes })
-  await router.push(path)
-  const wrapper = mount(App, { global: { plugins: [router] } })
-  await flushPromises()
+  const { api } = fakeApi({
+    '/api/health-report': healthyReport,
+    '/api/rules': [],
+    '/api/destinations': [webhook],
+    '/api/error-queue': { entries: [], next: null },
+  })
+  const { wrapper } = await mountPage(App, path, api, roles)
   return wrapper
 }
 

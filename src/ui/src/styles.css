@@ -274,3 +274,69 @@ section button + button {
 .outcome-Exhausted {
   color: var(--color-unhealthy);
 }
+
+.overall {
+  font-size: 1.05rem;
+}
+
+.checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.check {
+  border: 1px solid var(--color-border);
+  border-left-width: 4px;
+  border-radius: var(--radius);
+  padding: 0.6rem 0.8rem;
+}
+
+.check h3 {
+  font-size: 1rem;
+  margin: 0;
+  display: flex;
+  justify-content: space-between;
+}
+
+.check p {
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+}
+
+.check-Healthy {
+  border-left-color: var(--color-healthy);
+}
+
+.check-Degraded {
+  border-left-color: var(--color-degraded);
+}
+
+.check-Unhealthy {
+  border-left-color: var(--color-unhealthy);
+}
+
+.checklist ul {
+  list-style: none;
+  padding: 0;
+}
+
+.checklist li {
+  display: flex;
+  gap: 0.6rem;
+  margin-bottom: 0.5rem;
+}
+
+.checklist li.done {
+  color: var(--color-muted);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
