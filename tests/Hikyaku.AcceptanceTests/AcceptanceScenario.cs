@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 namespace Hikyaku.AcceptanceTests;
 
 /// <summary>
-/// Everything one test needs: its own database schema, Learning transport folder and key ring, a stub receiver,
+/// Everything one test needs: its own database schema on the given engine, Learning transport folder and key ring, a stub receiver,
 /// a running Hikyaku process, and a ServiceControl stand-in that publishes events to it.
 /// </summary>
 sealed class AcceptanceScenario : IAsyncDisposable
@@ -18,13 +18,16 @@ sealed class AcceptanceScenario : IAsyncDisposable
     static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(60);
 
     readonly string directory = Path.Combine(Path.GetTempPath(), "hikyaku-acceptance", Guid.NewGuid().ToString("N"));
-    readonly string schema = PostgreSqlDatabase.NewSchema();
-    readonly StorageConnectionFactory storage = new(DatabaseEngine.PostgreSQL, PostgreSqlDatabase.ConnectionString);
+    readonly DatabaseEngine engine;
+    readonly string schema = TestDatabases.NewSchema();
+    readonly StorageConnectionFactory storage;
     DestinationSecrets secrets = null!;
     IHost? serviceControl;
 
-    AcceptanceScenario()
+    AcceptanceScenario(DatabaseEngine engine)
     {
+        this.engine = engine;
+        storage = TestDatabases.Storage(engine);
     }
 
     public StubReceiver Receiver { get; private set; } = null!;
@@ -39,9 +42,9 @@ sealed class AcceptanceScenario : IAsyncDisposable
     /// Allows deliveries to the stub receiver. Without it, the SSRF guard blocks them, as it does in production.
     /// HTTP is always allowed, because the stub receiver doesn't use TLS.
     /// </param>
-    public static async Task<AcceptanceScenario> Start(bool allowLoopback = true)
+    public static async Task<AcceptanceScenario> Start(DatabaseEngine engine, bool allowLoopback = true)
     {
-        var scenario = new AcceptanceScenario();
+        var scenario = new AcceptanceScenario(engine);
         try
         {
             await scenario.Initialize(allowLoopback);
@@ -69,8 +72,8 @@ sealed class AcceptanceScenario : IAsyncDisposable
             ["HIKYAKU_TRANSPORTTYPE"] = "LearningTransport",
             ["HIKYAKU_INCLUDELEARNINGTRANSPORT"] = "true",
             ["HIKYAKU_CONNECTIONSTRING"] = TransportDirectory,
-            ["HIKYAKU_STORAGETYPE"] = "PostgreSQL",
-            ["HIKYAKU_DATABASE_CONNECTIONSTRING"] = PostgreSqlDatabase.ConnectionString,
+            ["HIKYAKU_STORAGETYPE"] = engine.ToString(),
+            ["HIKYAKU_DATABASE_CONNECTIONSTRING"] = TestDatabases.ConnectionString(engine),
             ["HIKYAKU_DATABASE_SCHEMA"] = schema,
             ["HIKYAKU_DATAPROTECTION_KEYSDIRECTORY"] = KeysDirectory,
             ["HIKYAKU_SERVICEPULSEURL"] = "https://servicepulse.example.com/",
@@ -217,7 +220,7 @@ sealed class AcceptanceScenario : IAsyncDisposable
         // The context doesn't own the connection, so both are disposed here
         await using var connection = storage.CreateConnection();
         await connection.OpenAsync();
-        await using var db = HikyakuDbContext.Create(DatabaseEngine.PostgreSQL, schema, connection);
+        await using var db = HikyakuDbContext.Create(engine, schema, connection);
         return await action(db);
     }
 

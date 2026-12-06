@@ -12,6 +12,18 @@
         "HIKYAKU_STORAGETYPE": "PostgreSQL",
         "HIKYAKU_DATABASE_CONNECTIONSTRING": "Host=localhost;Database=hikyaku;Username=hikyaku;Password=hikyaku"
       }
+    },
+    "Hikyaku (Learning + SQL Server)": {
+      "commandName": "Project",
+      "commandLineArgs": "--setup-and-run",
+      "applicationUrl": "http://localhost:5080",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "HIKYAKU_TRANSPORTTYPE": "LearningTransport",
+        "HIKYAKU_INCLUDELEARNINGTRANSPORT": "true",
+        "HIKYAKU_STORAGETYPE": "SQLServer",
+        "HIKYAKU_DATABASE_CONNECTIONSTRING": "Server=localhost;Database=hikyaku;User Id=sa;Password=Hikyaku_dev1;TrustServerCertificate=true"
+      }
     }
   }
 }
