@@ -14,8 +14,8 @@ public class SchemaInstallerTests(DatabaseEngine engine)
 
         var applied = await SchemaInstaller.Install(storage, schema, commandTimeout: 30);
 
-        Assert.That(applied, Is.EqualTo(new[] { "0001_Initial", "0002_ErrorQueueEntries" }));
-        Assert.That(await Tables(storage, schema), Is.SupersetOf(new[] { "Destinations", "Rules", "SubjectStates", "DeliveryLog", "ErrorQueueEntries", "SchemaVersions" }));
+        Assert.That(applied, Is.EqualTo(new[] { "0001_Initial", "0002_ErrorQueueEntries", "0003_AuditLog" }));
+        Assert.That(await Tables(storage, schema), Is.SupersetOf(new[] { "Destinations", "Rules", "SubjectStates", "DeliveryLog", "ErrorQueueEntries", "AuditLog", "SchemaVersions" }));
     }
 
     [Test]
