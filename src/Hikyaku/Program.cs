@@ -46,6 +46,12 @@ builder.Services.AddSingleton<ErrorQueueRecorder>();
 var identityProvider = mode == HostingMode.Setup ? null : IdentityProvider.Resolve(settings);
 builder.Services.AddHikyakuApi(settings, identityProvider);
 
+if (mode != HostingMode.Setup)
+{
+    builder.Services.AddSingleton<RetentionCleanup>();
+    builder.Services.AddHostedService(provider => provider.GetRequiredService<RetentionCleanup>());
+}
+
 // The recorder comes from the container, which is built after the endpoint is configured. Messages only fail once
 // the endpoint has started, by which time the container exists.
 ErrorQueueRecorder? errorQueueRecorder = null;

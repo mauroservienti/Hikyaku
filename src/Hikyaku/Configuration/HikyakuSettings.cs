@@ -54,7 +54,16 @@ public sealed class HikyakuSettings : IValidatableObject
     public AuthenticationSettings Authentication { get; set; } = new();
 
     [ValidateObjectMembers]
+    public SubjectStateSettings SubjectState { get; set; } = new();
+
+    [ValidateObjectMembers]
+    public DeliveryLogSettings DeliveryLog { get; set; } = new();
+
+    [ValidateObjectMembers]
     public AuditLogSettings AuditLog { get; set; } = new();
+
+    [ValidateObjectMembers]
+    public CleanupSettings Cleanup { get; set; } = new();
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
@@ -84,6 +93,32 @@ public sealed class ServiceControlSettings
 {
     /// <summary>Its base URL, e.g. <c>https://servicecontrol.example.com:33333</c>.</summary>
     public Uri? Url { get; set; }
+}
+
+/// <summary>See docs/design.md sections 3.3 and 4.7.</summary>
+public sealed class SubjectStateSettings
+{
+    /// <summary>
+    /// How long the state of a failed message is kept after its last event. Endpoint and custom-check states are kept.
+    /// </summary>
+    [Range(typeof(TimeSpan), "1.00:00:00", "3650.00:00:00")]
+    public TimeSpan Retention { get; set; } = TimeSpan.FromDays(45);
+}
+
+/// <summary>See docs/design.md sections 3.6 and 4.7.</summary>
+public sealed class DeliveryLogSettings
+{
+    /// <summary>How long deliveries, and acknowledged error-queue entries, are kept.</summary>
+    [Range(typeof(TimeSpan), "1.00:00:00", "3650.00:00:00")]
+    public TimeSpan Retention { get; set; } = TimeSpan.FromDays(30);
+}
+
+/// <summary>See docs/design.md section 4.7.</summary>
+public sealed class CleanupSettings
+{
+    /// <summary>How often expired rows are deleted.</summary>
+    [Range(typeof(TimeSpan), "00:01:00", "1.00:00:00")]
+    public TimeSpan Interval { get; set; } = TimeSpan.FromHours(1);
 }
 
 /// <summary>See docs/design.md section 5.7.</summary>

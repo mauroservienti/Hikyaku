@@ -472,6 +472,7 @@ The outbox needs an NServiceBus persistence. SQL Persistence doesn't support SQL
 | `SubjectState.Retention` | `HIKYAKU_SUBJECTSTATE_RETENTION` | `45.00:00:00` | Failed-message rows only, see 3.3 |
 | `DeliveryLog.Retention` | `HIKYAKU_DELIVERYLOG_RETENTION` | `30.00:00:00` | |
 | `AuditLog.Retention` | `HIKYAKU_AUDITLOG_RETENTION` | `365.00:00:00` | |
+| `AuditLog.CleanupEnabled` | `HIKYAKU_AUDITLOG_CLEANUPENABLED` | `true` | See 5.7 |
 | `Cleanup.Interval` | `HIKYAKU_CLEANUP_INTERVAL` | `01:00:00` | How often expired rows are removed |
 
 Notes:
@@ -608,7 +609,7 @@ Admins can enter any URL and the server calls it from inside the network, so all
 
 ### 5.7 Config audit log
 
-Every create, update or delete of a destination or rule, and every acknowledgement of an error-queue entry, is recorded with **the user who made the change**: their OIDC subject ID (`sub`, or the configured subject claim) and display name. Each entry also has the timestamp, action, entity, and the changed field names (secret values are never recorded). The log is visible to `admin`, written to the `Hikyaku.Audit` log category as structured JSON, and kept 1 year by default (`AuditLog.Retention`, `HIKYAKU_AUDITLOG_RETENTION`, e.g. `730.00:00:00`). Expired entries are deleted hourly. Teams whose own tools read the `AuditLog` table and decide when entries go can turn this off with `AuditLog.CleanupEnabled=false` (`HIKYAKU_AUDITLOG_CLEANUPENABLED`); Hikyaku then logs a warning at startup and never deletes entries. Exporting alone doesn't need it: the `Hikyaku.Audit` log category already carries every entry.
+Every create, update or delete of a destination or rule, and every acknowledgement of an error-queue entry, is recorded with **the user who made the change**: their OIDC subject ID (`sub`, or the configured subject claim) and display name. Each entry also has the timestamp, action, entity, and the changed field names (secret values are never recorded). The log is visible to `admin`, written to the `Hikyaku.Audit` log category as structured JSON, and kept 1 year by default (`AuditLog.Retention`, `HIKYAKU_AUDITLOG_RETENTION`, e.g. `730.00:00:00`). Expired entries are deleted with the other expired rows (4.7), hourly by default. Teams whose own tools read the `AuditLog` table and decide when entries go can turn this off with `AuditLog.CleanupEnabled=false` (`HIKYAKU_AUDITLOG_CLEANUPENABLED`); Hikyaku then logs a warning at startup and never deletes audit log entries; the other tables are still cleaned up. Exporting alone doesn't need it: the `Hikyaku.Audit` log category already carries every entry.
 
 ### 5.8 HTTP hardening
 
