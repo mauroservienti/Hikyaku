@@ -580,7 +580,7 @@ Hikyaku uses ServiceControl's three role names ([docs](https://docs.particular.n
   - Default: a mounted volume (`/keys`) in a container, set with `DataProtection.KeysDirectory` (`HIKYAKU_DATAPROTECTION_KEYSDIRECTORY`). Outside a container the ASP.NET Core default location is used unless the setting is set.
   - Production: Azure Key Vault (`Hikyaku:DataProtection:*` settings), or a mounted directory with stricter permissions.
   - Storing the key ring in the database (the EF Core key store) is deliberately not offered.
-- The API never returns a secret. Responses include a masked form (`https://hooks.zapier.com/hooks/catch/****/****/`) and a `hasSecret` flag. Updating a destination without a new secret keeps the existing one.
+- The API never returns a secret. Responses include a masked URL (`https://hooks.zapier.com/hooks/catch/****/****/`), header names with masked values, and a `hasSigningSecret` flag. Updating a destination without a new secret keeps the existing one: an omitted URL or signing secret is kept, an empty signing secret removes it, and a header sent with a null value keeps its stored value.
 - Webhook URLs, tokens and connection strings never appear in logs, traces or exception messages. A redaction pass runs on `HttpRequestException` messages, and outbound HTTP logging is off.
 - Database backups contain ciphertext. Without the key ring the secrets can't be recovered, which is intentional. The key ring must be backed up separately.
 
@@ -703,11 +703,11 @@ All under `/api`, JSON, bearer auth unless noted.
 | `PUT /destinations/{id}` | writer | |
 | `POST /destinations`, `DELETE /destinations/{id}` | admin | |
 | `POST /destinations/{id}/test` | writer | Sends a sample notification marked `"test": true` |
-| `GET /rules` | reader | |
+| `GET /rules?destination=`, `GET /rules/{id}` | reader | |
 | `PUT /rules/{id}` | writer | |
 | `POST /rules`, `DELETE /rules/{id}` | admin | |
 | `GET /deliveries?destination=&outcome=&eventType=&from=&to=` | reader | Paged delivery log |
-| `GET /audit-log` | admin | Config changes |
+| `GET /audit-log?before=&limit=&entityId=` | admin | Config changes, newest first, paged |
 
 Orchestrator probes, anonymous and minimal: `GET /health` (liveness) and `GET /health/ready` (endpoint started, database reachable). They return only a status, so they leak nothing.
 
