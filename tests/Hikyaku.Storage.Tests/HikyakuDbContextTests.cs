@@ -152,4 +152,39 @@ public class HikyakuDbContextTests(DatabaseEngine engine)
             }
         }
     }
+
+    [Test]
+    public async Task Recognizes_a_duplicate_destination_name_as_a_unique_violation()
+    {
+        await using var connection = storage.CreateConnection();
+        await using var context = HikyakuDbContext.Create(engine, schema, connection);
+        context.Destinations.Add(NewDestination("Ops"));
+        await context.SaveChangesAsync();
+
+        context.Destinations.Add(NewDestination("Ops"));
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+
+        Assert.That(StorageErrors.IsUniqueViolation(exception!), Is.True);
+    }
+
+    [Test]
+    public async Task Does_not_take_other_errors_for_a_unique_violation()
+    {
+        await using var connection = storage.CreateConnection();
+        await using var context = HikyakuDbContext.Create(engine, schema, connection);
+        context.Rules.Add(new Rule { Id = Guid.NewGuid(), DestinationId = Guid.NewGuid(), EventTypes = ["MessageFailed"] });
+
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+
+        Assert.That(StorageErrors.IsUniqueViolation(exception!), Is.False);
+    }
+
+    static Destination NewDestination(string name) => new()
+    {
+        Id = Guid.NewGuid(),
+        Name = name,
+        EncryptedUrl = "ciphertext",
+        CreatedAt = DateTimeOffset.UtcNow,
+        UpdatedAt = DateTimeOffset.UtcNow,
+    };
 }
