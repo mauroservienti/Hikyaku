@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -49,6 +50,28 @@ public class TestNotificationTests(DatabaseEngine engine)
             var timestamp = request.Headers[DeliveryRequest.TimestampHeader];
             Assert.That(request.Headers[DeliveryRequest.SignatureHeader], Is.EqualTo($"v1={DeliveryRequest.Sign("signing-secret", timestamp, Encoding.UTF8.GetBytes(request.Body))}"));
             Assert.That(await host.Use(db => db.DeliveryLog.CountAsync()), Is.Zero, "tests aren't deliveries");
+        }
+    }
+
+    [Test]
+    public async Task Does_not_send_trace_headers_while_a_trace_is_active()
+    {
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = _ => true,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+        };
+        ActivitySource.AddActivityListener(listener);
+        var url = receiver.UrlFor(204, Guid.NewGuid().ToString("N"));
+        var id = await CreateDestination(url);
+
+        await Test(id);
+        var headers = receiver.RequestsTo(url).Single().Headers;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(headers.ContainsKey("traceparent"), Is.False);
+            Assert.That(headers.ContainsKey("tracestate"), Is.False);
         }
     }
 

@@ -593,6 +593,7 @@ Admins can enter any URL and the server calls it from inside the network, so all
 - **Exceptions** go through an explicit `Hikyaku:Outbound:AllowedNetworks` list (CIDR), for on-prem webhook receivers.
 - **No redirects** (`AllowAutoRedirect=false`). A 3xx is recorded as `Rejected`.
 - **No HTTP client logging.** The `IHttpClientFactory` default loggers write request URLs, so they're removed from the delivery client.
+- **No HTTP tracing.** The handler has no `ActivityHeadersPropagator`, so .NET neither records an HTTP span (it would contain the URL path) nor sends `traceparent` and `tracestate`, which would hand Hikyaku's trace IDs to third parties. Tracing deliveries (#22) needs a span of Hikyaku's own with the masked URL.
 - **Timeouts and size limits:** 10s request timeout, 64 KB cap on the response body read, and the body is never stored.
 - **Proxy:** none unless configured.
 - **Zapier preset:** the host must be `hooks.zapier.com`, so a typo can't send data elsewhere.
