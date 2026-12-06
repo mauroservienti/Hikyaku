@@ -24,6 +24,9 @@ sealed class HikyakuProcess : IAsyncDisposable
 
     HikyakuProcess(Process process) => this.process = process;
 
+    /// <summary>Where Hikyaku listens, for its API.</summary>
+    public Uri Url { get; private set; } = null!;
+
     public string Output => string.Join(Environment.NewLine, output);
 
     public static async Task<HikyakuProcess> Start(IReadOnlyDictionary<string, string> environment)
@@ -67,6 +70,7 @@ sealed class HikyakuProcess : IAsyncDisposable
         try
         {
             await hikyaku.WaitUntilHealthy();
+            hikyaku.Url = await hikyaku.listening.Task;
         }
         catch
         {
