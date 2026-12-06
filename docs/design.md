@@ -605,7 +605,7 @@ Admins can enter any URL and the server calls it from inside the network, so all
 
 ### 5.7 Config audit log
 
-Every create, update or delete of a destination or rule, and every acknowledgement of an error-queue entry, is recorded with **the user who made the change**: their OIDC subject ID (`sub`, or the configured subject claim) and display name. Each entry also has the timestamp, action, entity, and the changed field names (secret values are never recorded). The log is visible to `admin`, written to the `Hikyaku.Audit` log category as structured JSON, and kept 1 year by default.
+Every create, update or delete of a destination or rule, and every acknowledgement of an error-queue entry, is recorded with **the user who made the change**: their OIDC subject ID (`sub`, or the configured subject claim) and display name. Each entry also has the timestamp, action, entity, and the changed field names (secret values are never recorded). The log is visible to `admin`, written to the `Hikyaku.Audit` log category as structured JSON, and kept 1 year by default (`AuditLog.Retention`, `HIKYAKU_AUDITLOG_RETENTION`, e.g. `730.00:00:00`). Expired entries are deleted hourly.
 
 ### 5.8 HTTP hardening
 

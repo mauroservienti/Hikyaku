@@ -49,6 +49,17 @@ public sealed class HikyakuSettings
     public DataProtectionSettings DataProtection { get; set; } = new();
 
     public AuthenticationSettings Authentication { get; set; } = new();
+
+    [ValidateObjectMembers]
+    public AuditLogSettings AuditLog { get; set; } = new();
+}
+
+/// <summary>See docs/design.md section 5.7.</summary>
+public sealed class AuditLogSettings
+{
+    /// <summary>How long configuration changes are kept. Older entries are deleted.</summary>
+    [Range(typeof(TimeSpan), "1.00:00:00", "3650.00:00:00")]
+    public TimeSpan Retention { get; set; } = TimeSpan.FromDays(365);
 }
 
 /// <summary>Who may call the configuration API, see docs/design.md section 5.2.</summary>
