@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Hikyaku.Api.AuditLog;
+using Hikyaku.Api.Deliveries;
 using Hikyaku.Api.Destinations;
 using Hikyaku.Api.Rules;
 using Hikyaku.Configuration;
@@ -31,6 +32,7 @@ static class HikyakuApi
         var api = app.MapGroup("/api");
         api.MapDestinations();
         api.MapRules();
+        api.MapDeliveries();
         api.MapAuditLog();
         api.MapAuthConfiguration();
     }

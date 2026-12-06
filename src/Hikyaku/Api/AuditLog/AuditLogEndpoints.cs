@@ -7,9 +7,6 @@ namespace Hikyaku.Api.AuditLog;
 /// <summary><c>/api/audit-log</c>, see docs/design.md sections 5.7 and 7.</summary>
 static class AuditLogEndpoints
 {
-    public const int DefaultLimit = 100;
-    public const int MaximumLimit = 500;
-
     public static void MapAuditLog(this RouteGroupBuilder api) =>
         api.MapGet("/audit-log", List).RequireAuthorization(ApiPolicies.Administer);
 
@@ -18,10 +15,9 @@ static class AuditLogEndpoints
     /// <param name="entityId">Only the changes to this destination or rule.</param>
     static async Task<Results<Ok<AuditLogPage>, ValidationProblem>> List(long? before, int? limit, string? entityId, ApiDatabase database, CancellationToken cancellationToken)
     {
-        var size = limit ?? DefaultLimit;
-        if (size is < 1 or > MaximumLimit)
+        if (!ApiPaging.TrySize(limit, out var size, out var errors))
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["limit"] = [$"The limit must be between 1 and {MaximumLimit}."] });
+            return TypedResults.ValidationProblem(errors);
         }
 
         var query = database.Context.AuditLog.AsNoTracking();
@@ -35,11 +31,10 @@ static class AuditLogEndpoints
             query = query.Where(e => e.EntityId == entityId);
         }
 
-        // One more than asked, to know whether there's a next page
         var entries = await query.OrderByDescending(e => e.Id).Take(size + 1).ToListAsync(cancellationToken).ConfigureAwait(false);
-        var page = entries.Take(size).Select(AuditLogEntryResponse.From).ToArray();
+        var (page, next) = ApiPaging.Split(entries, size, e => e.Id);
 
-        return TypedResults.Ok(new AuditLogPage(page, entries.Count > size ? page[^1].Id : null));
+        return TypedResults.Ok(new AuditLogPage([.. page.Select(AuditLogEntryResponse.From)], next));
     }
 }
 

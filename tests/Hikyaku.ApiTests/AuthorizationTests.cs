@@ -62,6 +62,21 @@ public class AuthorizationTests(DatabaseEngine engine)
         }
     }
 
+    [TestCase("/api/deliveries")]
+    public async Task Lets_readers_read(string path)
+    {
+        var uri = new Uri(path, UriKind.Relative);
+
+        using var reader = await Send(HttpMethod.Get, uri, Token("reader"));
+        using var other = await Send(HttpMethod.Get, uri, Token("operator"));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(reader.StatusCode, Is.EqualTo(HttpStatusCode.OK), "reader");
+            Assert.That(other.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "unknown role");
+        }
+    }
+
     [Test]
     public async Task Refuses_a_token_without_roles()
     {
