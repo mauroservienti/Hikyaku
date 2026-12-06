@@ -721,7 +721,7 @@ All under `/api`, JSON, bearer auth unless noted.
 | `PUT /rules/{id}` | writer | |
 | `POST /rules`, `DELETE /rules/{id}` | admin | |
 | `GET /deliveries?destination=&outcome=&eventType=&from=&to=&before=&limit=` | reader | Delivery log, newest first, paged |
-| `GET /audit-log?before=&limit=&entityId=` | admin | Config changes, newest first, paged |
+| `GET /audit-log?before=&limit=&entityId=&from=&to=` | admin | Config changes, newest first, paged |
 
 Orchestrator probes, anonymous and minimal: `GET /health` (liveness) and `GET /health/ready` (endpoint started, database reachable). They return only a status, so they leak nothing.
 

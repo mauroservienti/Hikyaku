@@ -62,6 +62,34 @@ public class AuditLogTests(DatabaseEngine engine)
         }
     }
 
+    [Test]
+    public async Task Filters_by_time()
+    {
+        var id = await CreateDestination();
+
+        async Task<int> Count(DateTimeOffset from, DateTimeOffset to)
+        {
+            var range = $"from={Uri.EscapeDataString(from.ToString("O"))}&to={Uri.EscapeDataString(to.ToString("O"))}";
+            var page = await host.Client.GetFromJsonAsync<JsonElement>(new Uri($"/api/audit-log?entityId={id}&{range}", UriKind.Relative));
+            return page.GetProperty("entries").GetArrayLength();
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await Count(now.AddMinutes(-5), now.AddMinutes(5)), Is.EqualTo(1), "around the change");
+            Assert.That(await Count(now.AddDays(-2), now.AddDays(-1)), Is.Zero, "before the change");
+        }
+    }
+
+    [Test]
+    public async Task Rejects_a_range_that_ends_before_it_starts()
+    {
+        using var response = await host.Client.GetAsync(new Uri("/api/audit-log?from=2026-03-02T00:00:00Z&to=2026-03-01T00:00:00Z", UriKind.Relative));
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+    }
+
     [TestCase(0)]
     [TestCase(501)]
     public async Task Rejects_a_limit_out_of_range(int limit)

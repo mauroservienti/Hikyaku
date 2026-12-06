@@ -13,11 +13,18 @@ static class AuditLogEndpoints
     /// <summary>The newest entries first, a page at a time.</summary>
     /// <param name="before">Only entries older than this one: the <c>next</c> value of the previous page.</param>
     /// <param name="entityId">Only the changes to this destination or rule.</param>
-    static async Task<Results<Ok<AuditLogPage>, ValidationProblem>> List(long? before, int? limit, string? entityId, ApiDatabase database, CancellationToken cancellationToken)
+    /// <param name="from">Only entries recorded at or after this time.</param>
+    /// <param name="to">Only entries recorded before this time.</param>
+    static async Task<Results<Ok<AuditLogPage>, ValidationProblem>> List(long? before, int? limit, string? entityId, DateTimeOffset? from, DateTimeOffset? to, ApiDatabase database, CancellationToken cancellationToken)
     {
         if (!ApiPaging.TrySize(limit, out var size, out var errors))
         {
             return TypedResults.ValidationProblem(errors);
+        }
+
+        if (from >= to)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["to"] = ["The end of the range must be after its start."] });
         }
 
         var query = database.Context.AuditLog.AsNoTracking();
@@ -29,6 +36,16 @@ static class AuditLogEndpoints
         if (!string.IsNullOrEmpty(entityId))
         {
             query = query.Where(e => e.EntityId == entityId);
+        }
+
+        if (from is { } start)
+        {
+            query = query.Where(e => e.OccurredAt >= start);
+        }
+
+        if (to is { } end)
+        {
+            query = query.Where(e => e.OccurredAt < end);
         }
 
         var entries = await query.OrderByDescending(e => e.Id).Take(size + 1).ToListAsync(cancellationToken).ConfigureAwait(false);
