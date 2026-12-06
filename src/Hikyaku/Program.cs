@@ -38,6 +38,7 @@ if (keysDirectory is not null)
 }
 
 builder.Services.AddSingleton<DestinationSecrets>();
+builder.Services.AddSingleton<DestinationSender>();
 
 builder.Services.AddSingleton<ErrorQueueRecorder>();
 
