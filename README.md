@@ -6,7 +6,7 @@ It runs as an NServiceBus endpoint on the same transport as ServiceControl and s
 
 ## Status
 
-Early development: the endpoint runs on the Learning transport (development only), RabbitMQ, Azure Service Bus or SQL Server, configured with the same transport type and connection string as ServiceControl. It receives ServiceControl events, skips re-sent duplicates and delivers them to webhook and Zapier destinations. Destinations and rules are managed in the web UI, or through the configuration API under `/api`; the UI also shows the health report, the delivery log, the error queue and the audit log. See [docs/design.md](docs/design.md) for the design and milestones.
+Early development: the endpoint runs on the Learning transport (development only), RabbitMQ, Azure Service Bus or SQL Server, configured with the same transport type and connection string as ServiceControl. It receives ServiceControl events, skips re-sent duplicates and delivers them to webhook and Zapier destinations. Destinations and rules are managed in the web UI, or through the configuration API under `/api`; the UI also shows the health report, the delivery log, the error queue and the audit log. See [docs/design.md](docs/design.md) for the design and milestones, and [docs/deployment.md](docs/deployment.md) to run it in a container.
 
 ## Local development
 

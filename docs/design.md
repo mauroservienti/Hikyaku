@@ -766,25 +766,9 @@ Orchestrator probes, anonymous and minimal: `GET /health` (liveness) and `GET /h
 - **Single instance in v1.** The outbox and the rate-limit saga would already work with several instances, since they live in the shared database. The rule cache would not: it's invalidated in-process when the API changes rules, so the other instances wouldn't see the change. Scale-out is v2 and needs cache invalidation across instances, e.g. a version row checked periodically.
 - **Observability:** OpenTelemetry traces and metrics (NServiceBus instrumentation plus `hikyaku.deliveries` counters by outcome and destination type). Logs go to stdout as JSON.
 
-### Example: alongside a ServiceControl container on RabbitMQ
+### Deployment guide and examples
 
-```yaml
-services:
-  hikyaku:
-    image: hikyaku:latest
-    environment:
-      HIKYAKU_TRANSPORTTYPE: RabbitMQ.QuorumConventionalRouting
-      HIKYAKU_CONNECTIONSTRING: host=rabbitmq;username=hikyaku;password=${HIKYAKU_RABBIT_PASSWORD}
-      HIKYAKU_STORAGETYPE: PostgreSQL
-      HIKYAKU_DATABASE_CONNECTIONSTRING: Host=postgres;Database=hikyaku;Username=hikyaku;Password=${HIKYAKU_DB_PASSWORD}
-      HIKYAKU_SERVICECONTROL_URL: https://servicecontrol.example.com:33333
-      HIKYAKU_AUTHENTICATION_ROLEBASEDAUTHORIZATIONENABLED: "true"
-      HIKYAKU_SERVICEPULSEURL: https://servicepulse.example.com
-    volumes:
-      - hikyaku-keys:/keys
-```
-
-Run the same image once with `--setup` before the first start and after each upgrade, using credentials that can create queues and change the schema. Normal runs use the restricted credentials shown above. Alternatively, start it with `--setup-and-run` and the elevated credentials, and skip the separate step.
+[deployment.md](deployment.md) is the operator's guide: prerequisites, commands, secrets through `_FILE` variables, the key ring, the reverse proxy, probes, upgrades and decommissioning. `deploy/compose` has one example per transport (RabbitMQ, SQL Server, Azure Service Bus). Each runs a `hikyaku-setup` service with `--setup` before every start, and Hikyaku once it has completed, reading connection strings from Docker secrets.
 
 ## 10. Solution layout
 
@@ -802,6 +786,8 @@ tests/
   Hikyaku.AcceptanceTests/    Learning transport + PostgreSQL/SQL Server containers + DevPublisher + stub webhook receiver
 docs/
   design.md
+  deployment.md               Operator's guide
+deploy/compose/               Compose examples per transport
 docker-compose.dev.yml        PostgreSQL for local development
 ```
 
@@ -815,7 +801,7 @@ Target: .NET 10 (LTS), the current NServiceBus major supporting it, and the late
 4. **Auth:** OIDC both modes, RBAC, `/api/auth/configuration`.
 5. **UI:** SPA pages.
 6. **Transports:** RabbitMQ, Azure Service Bus, SQL Server, with tests against real brokers in containers (Azure Service Bus through the emulator).
-7. **Packaging:** container image, docs, compose examples.
+7. **Packaging:** container image, docs, compose examples. Done: see section 9 and [deployment.md](deployment.md).
 
 ## 12. Open questions
 

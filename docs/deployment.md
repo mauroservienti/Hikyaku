@@ -1,0 +1,114 @@
+# Deploying Hikyaku
+
+Hikyaku runs as one container next to a ServiceControl Error instance. It uses the same transport as ServiceControl, and its own SQL Server or PostgreSQL database. This guide covers the image, the commands, the settings that matter in production, and the compose examples in [`deploy/compose`](../deploy/compose). The design behind it is in [design.md](design.md), sections 4, 5 and 9.
+
+## Before you start
+
+- **ServiceControl publishes integration events.** Set `ServiceControl/EnableExternalIntegrationsPublishing` to `true` on the Error instance, or Hikyaku receives nothing.
+- **The transport settings.** Copy `TransportType` and the connection string from the ServiceControl Error instance. Hikyaku understands the same values and ServiceControl's own connection string options. Supported: `RabbitMQ.*`, `SQLServer` and `NetStandardAzureServiceBus`.
+- **A database.** PostgreSQL or SQL Server. The database must exist; Hikyaku creates its schema (`hikyaku` by default) and tables in it. On the SQL Server transport it can be the transport's database.
+- **Sign-in.** By default Hikyaku reads the identity provider from ServiceControl, so `HIKYAKU_SERVICECONTROL_URL` must point at the Error instance, and ServiceControl must have authentication enabled. See design section 5.2 for the alternatives.
+- **An NServiceBus license.** Hikyaku is an NServiceBus endpoint. Supply the license as the `PARTICULARSOFTWARE_LICENSE` environment variable (the license text), or mount the file at `/usr/share/ParticularSoftware/license.xml`. Without one, NServiceBus logs that it runs on a trial license.
+
+## The image
+
+Build it from the repository root:
+
+```shell
+docker build -t hikyaku --build-arg VERSION=1.0.0 .
+```
+
+The image:
+
+- runs as the non-root `app` user (UID 1654);
+- listens on port 8080 over HTTP: put a reverse proxy in front of it for TLS;
+- logs JSON to stdout;
+- keeps the Data Protection key ring in the `/keys` volume.
+
+## Commands
+
+| Command | What it does | Rights it needs |
+| --- | --- | --- |
+| (none) | Runs Hikyaku | Send and receive on its own queues; read and write on its tables |
+| `--setup` | Creates the queues, the exchanges or topics, the subscriptions, the schema and the tables, then exits | Create queues and change the schema |
+| `--setup-and-run` | `--setup`, then runs | Both |
+| `--unsubscribe` | Removes Hikyaku's subscriptions to ServiceControl's events, then exits | Manage subscriptions |
+
+Run `--setup` before the first start and after every upgrade, with elevated credentials. Then run Hikyaku with credentials that can only use what setup created. The compose examples do this with a `hikyaku-setup` service, which runs before every start. `--setup-and-run` is simpler, but the running process keeps the elevated credentials.
+
+## Settings
+
+Settings are environment variables with the `HIKYAKU_` prefix, `_` between sections. Design section 4.2 lists them all. The ones every deployment sets:
+
+| Variable | Example |
+| --- | --- |
+| `HIKYAKU_TRANSPORTTYPE` | `RabbitMQ.QuorumConventionalRouting` |
+| `HIKYAKU_CONNECTIONSTRING` | ServiceControl's transport connection string |
+| `HIKYAKU_STORAGETYPE` | `PostgreSQL` or `SQLServer` |
+| `HIKYAKU_DATABASE_CONNECTIONSTRING` | `Host=postgres;Database=hikyaku;Username=hikyaku;Password=...` |
+| `HIKYAKU_SERVICECONTROL_URL` | `https://servicecontrol.example.com:33333` |
+| `HIKYAKU_SERVICEPULSEURL` | `https://servicepulse.example.com`, for links in notifications |
+| `HIKYAKU_AUTHENTICATION_ROLEBASEDAUTHORIZATIONENABLED` | `true`, to use ServiceControl's `reader`, `writer` and `admin` roles |
+
+### Secrets
+
+Add `_FILE` to any variable to read its value from a file: `HIKYAKU_CONNECTIONSTRING_FILE=/run/secrets/transport`. Use this with Docker or Kubernetes secrets for the connection strings, so passwords don't show in `docker inspect`. The compose examples do.
+
+### The key ring
+
+Destination URLs, signing secrets and header values are encrypted with the Data Protection key ring in `/keys`. Without it, Hikyaku can't decrypt them, and they must be entered again.
+
+- Mount a persistent volume at `/keys`, writable by UID 1654.
+- Back it up together with the database: a database backup is useless without the keys it was encrypted with.
+- The keys are stored unencrypted on the volume, as the startup warning says. Protect the volume as you would the database.
+
+### Behind a reverse proxy
+
+Terminate TLS at a reverse proxy, and tell Hikyaku which proxies to trust, so it sees the original scheme and client address:
+
+```shell
+HIKYAKU_FORWARDEDHEADERS_KNOWNPROXIES=10.0.0.5            # or
+HIKYAKU_FORWARDEDHEADERS_KNOWNNETWORKS=10.0.0.0/8
+```
+
+The settings and defaults are ServiceControl's: forwarded headers are on, and trusted from any client until proxies or networks are listed. Hikyaku logs a warning while it trusts every client.
+
+## Health probes
+
+- `GET /health`: liveness, answers as soon as the web server runs.
+- `GET /health/ready`: readiness, healthy once the endpoint has started and the database answers.
+
+Both are anonymous and return only a status. The full report, `GET /api/health-report`, and the health page in the UI need the `reader` role.
+
+## Compose examples
+
+Each folder in [`deploy/compose`](../deploy/compose) has a `compose.yml`, an `.env.example` and a `secrets.example`:
+
+- [`rabbitmq`](../deploy/compose/rabbitmq): RabbitMQ, with a PostgreSQL database for Hikyaku.
+- [`sqlserver`](../deploy/compose/sqlserver): the SQL Server transport, with Hikyaku's tables in the transport's database.
+- [`azure-service-bus`](../deploy/compose/azure-service-bus): Azure Service Bus, with a PostgreSQL database.
+
+The broker belongs to the ServiceControl deployment, so none of them start one. To use one:
+
+```shell
+cd deploy/compose/rabbitmq
+cp .env.example .env              # then edit it
+mkdir secrets                     # then create the files secrets.example lists
+docker compose up -d
+```
+
+`HIKYAKU_IMAGE` in `.env` names the image to run.
+
+## Upgrading
+
+Stop Hikyaku, start the new image with `--setup` (the examples do this on every start), then start it normally. Setup applies new schema scripts; until it runs, the health report says scripts are pending.
+
+## Running one instance
+
+Run a single instance. Rule changes made through the API take effect only in the instance that made them, so a second instance would keep using the old rules (design section 9).
+
+## Decommissioning
+
+1. Stop Hikyaku.
+2. Run the image once with `--unsubscribe` and the same settings. ServiceControl's events stop reaching Hikyaku's queue.
+3. Delete Hikyaku's queue, its error queue (`hikyaku.error` by default) and its database schema.
