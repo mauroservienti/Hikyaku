@@ -16,6 +16,8 @@ public static class OutboundHttp
     /// <summary>
     /// Addresses are checked when connecting, not when the URL is validated, so a DNS answer that changes between the
     /// two (DNS rebinding) can't reach a refused address. Redirects aren't followed and no proxy is used.
+    /// Requests aren't traced: .NET's HTTP spans record the URL path, which can be a secret (section 5.4), and the
+    /// <c>traceparent</c> header would hand Hikyaku's trace IDs to third parties.
     /// </summary>
     public static SocketsHttpHandler CreateHandler(OutboundOptions options)
     {
@@ -31,6 +33,8 @@ public static class OutboundHttp
             ConnectTimeout = options.Timeout,
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),
             ConnectCallback = (context, cancellationToken) => Connect(policy, context.DnsEndPoint, cancellationToken),
+            // Without a propagator the handler neither starts an activity nor adds trace headers
+            ActivityHeadersPropagator = null,
         };
     }
 
