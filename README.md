@@ -6,11 +6,11 @@ It runs as an NServiceBus endpoint on the same transport as ServiceControl and s
 
 ## Status
 
-Early development: the endpoint receives ServiceControl events, skips re-sent duplicates and delivers them to webhook and Zapier destinations. Destinations and rules are managed through the configuration API under `/api`; there's no UI yet. See [docs/design.md](docs/design.md) for the design and milestones.
+Early development: the endpoint receives ServiceControl events, skips re-sent duplicates and delivers them to webhook and Zapier destinations. Destinations and rules are managed through the configuration API under `/api`; the web UI is in progress. See [docs/design.md](docs/design.md) for the design and milestones.
 
 ## Local development
 
-Requirements: the .NET 10 SDK and Docker.
+Requirements: the .NET 10 SDK and Docker, plus Node.js 24 for the UI.
 
 1. Start PostgreSQL:
 
@@ -58,6 +58,18 @@ Requirements: the .NET 10 SDK and Docker.
 
 Both use the `.learningtransport` folder at the repository root. To receive real events instead, point a ServiceControl instance running on the Learning transport at the same folder.
 
+### UI
+
+The UI is a Vue 3 + TypeScript app in `src/ui`. While Hikyaku runs on port 5080, start the Vite dev server, which proxies `/api` to it:
+
+```shell
+cd src/ui
+npm ci
+npm run dev
+```
+
+`dotnet publish src/Hikyaku` builds the UI and publishes it as `wwwroot`, where Hikyaku serves it. Building or running the host alone doesn't need Node.js.
+
 ## Tests
 
 ```shell
@@ -65,6 +77,14 @@ dotnet test Hikyaku.slnx
 ```
 
 The storage, API and acceptance tests start PostgreSQL and SQL Server in Docker with Testcontainers, so Docker must be running, and run against both engines. The acceptance tests run the built Hikyaku application as a separate process, configured through `HIKYAKU_` environment variables, and check what it delivers to a stub webhook receiver.
+
+The UI has its own checks:
+
+```shell
+cd src/ui
+npm run typecheck
+npm test
+```
 
 ## Planned v1 scope
 

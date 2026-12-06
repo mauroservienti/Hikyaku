@@ -26,6 +26,28 @@
     <PackageReference Include="ServiceControl.Contracts" />
   </ItemGroup>
 
+  <!--
+    The UI (docs/design.md section 8) is built at publish time and published as wwwroot. Building the host doesn't
+    need Node.js; in development the Vite dev server serves the UI. Set SkipUiBuild=true to publish a UI built
+    beforehand into src/ui/dist.
+  -->
+  <PropertyGroup>
+    <UiDirectory>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../ui'))</UiDirectory>
+  </PropertyGroup>
+
+  <Target Name="BuildUi" BeforeTargets="ComputeResolvedFilesToPublishList" Condition="'$(SkipUiBuild)' != 'true'">
+    <Exec Command="npm ci --no-audit --no-fund" WorkingDirectory="$(UiDirectory)" />
+    <Exec Command="npm run build" WorkingDirectory="$(UiDirectory)" />
+  </Target>
+
+  <Target Name="PublishUi" AfterTargets="ComputeResolvedFilesToPublishList">
+    <Error Condition="!Exists('$(UiDirectory)/dist/index.html')" Text="The UI isn't built: run 'npm ci' and 'npm run build' in src/ui, or publish without SkipUiBuild." />
+    <ItemGroup>
+      <UiFile Include="$(UiDirectory)/dist/**" />
+      <ResolvedFileToPublish Include="@(UiFile)" RelativePath="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Hikyaku.ApiTests" />
     <InternalsVisibleTo Include="Hikyaku.Tests" />

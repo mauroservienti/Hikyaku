@@ -7,6 +7,7 @@ using Hikyaku.Health;
 using Hikyaku.Messaging;
 using Hikyaku.Messaging.ServiceControlEvents;
 using Hikyaku.Storage;
+using Hikyaku.Ui;
 using Microsoft.AspNetCore.DataProtection;
 
 var (mode, remainingArgs) = HostingModeParser.Parse(args);
@@ -91,11 +92,15 @@ errorQueueRecorder = app.Services.GetRequiredService<ErrorQueueRecorder>();
 
 app.LogAuthenticationMode(settings, identityProvider);
 
+app.UseSecurityHeaders(identityProvider);
+app.UseSpaFiles();
+
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapProbes();
 app.MapHikyakuApi();
+app.MapSpaFallback();
 
 await app.RunAsync();
 
