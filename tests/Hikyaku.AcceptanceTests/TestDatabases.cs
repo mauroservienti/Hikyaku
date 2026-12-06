@@ -29,6 +29,22 @@ public sealed class TestDatabases
 
     public static StorageConnectionFactory Storage(DatabaseEngine engine) => new(engine, ConnectionString(engine));
 
+    /// <summary>
+    /// A SQL Server transport connection string with a new queue schema, in ServiceControl's format. The subscription
+    /// table goes in that schema too, so scenarios don't receive each other's events.
+    /// </summary>
+    public static async Task<string> NewQueueSchema()
+    {
+        var schema = $"queues_{Guid.NewGuid():N}"[..24];
+        await using var connection = new SqlConnection(ConnectionString(DatabaseEngine.SQLServer));
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"CREATE SCHEMA [{schema}]";
+        await command.ExecuteNonQueryAsync();
+
+        return $"{ConnectionString(DatabaseEngine.SQLServer)};Queue Schema={schema}";
+    }
+
     public static string NewSchema() => $"acceptance_{Guid.NewGuid():N}"[..24];
 
     [OneTimeSetUp]

@@ -41,7 +41,7 @@ public class TransportFactoryTests
     public void Reports_planned_transports_as_not_supported_yet()
     {
         var exception = Assert.Throws<TransportConfigurationException>(() =>
-            TransportFactory.Create(new TransportOptions("SQLServer", "Server=sql", false)));
+            TransportFactory.Create(new TransportOptions("NetStandardAzureServiceBus", "Endpoint=sb://hikyaku.servicebus.windows.net/", false)));
 
         Assert.That(exception.Message, Does.Contain("not supported yet"));
     }

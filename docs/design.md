@@ -422,8 +422,9 @@ Compiling the files in via a git submodule pinned to a ServiceControl release is
 
 #### SQL Server
 
-- Supported ServiceControl options: `Queue Schema` (applies to Hikyaku's own queues), `Subscriptions Table=<table>[@schema[@catalog]]`.
-- Setup mode creates the input queue, error queue and delayed-delivery table.
+- Supported ServiceControl options: `Queue Schema` (applies to Hikyaku's own queues, and to the subscription table unless `Subscriptions Table` names a schema), `Subscriptions Table=<table>[@schema[@catalog]]`, parsed as the transport parses addresses, with brackets for names containing `@`. ServiceControl's `QueueLengthQueryDelayInterval` and `QueueLengthQueryMaxDelayInterval` are removed and ignored, so a connection string copied from ServiceControl works as-is.
+- ServiceControl's older type names for SQL Server are accepted.
+- Setup mode creates the input queue, error queue and delayed-delivery table. Unlike ServiceControl, delayed delivery stays on: Hikyaku's retries need it. The schema in `Queue Schema` must already exist.
 - Least privilege at runtime: read and write on Hikyaku's own queue tables, and read and write on the subscription table. No rights on ServiceControl's tables: ServiceControl writes the events into Hikyaku's input table.
 - The storage database (4.7) can be the transport database. The transport still runs in `ReceiveOnly` mode with the outbox, as on the other transports, so there is one code path.
 

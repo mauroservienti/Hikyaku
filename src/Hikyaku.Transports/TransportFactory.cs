@@ -13,6 +13,7 @@ public static class TransportFactory
     public const string RabbitMQQuorumDirectRouting = "RabbitMQ.QuorumDirectRouting";
     public const string RabbitMQClassicConventionalRouting = "RabbitMQ.ClassicConventionalRouting";
     public const string RabbitMQClassicDirectRouting = "RabbitMQ.ClassicDirectRouting";
+    public const string SQLServer = "SQLServer";
 
     delegate TransportDefinition Factory(TransportOptions options, string baseDirectory);
 
@@ -23,6 +24,7 @@ public static class TransportFactory
         [RabbitMQQuorumDirectRouting] = (options, _) => RabbitMQTransportFactory.Create(options.ConnectionString, QueueType.Quorum, conventionalRouting: false),
         [RabbitMQClassicConventionalRouting] = (options, _) => RabbitMQTransportFactory.Create(options.ConnectionString, QueueType.Classic, conventionalRouting: true),
         [RabbitMQClassicDirectRouting] = (options, _) => RabbitMQTransportFactory.Create(options.ConnectionString, QueueType.Classic, conventionalRouting: false),
+        [SQLServer] = (options, _) => SqlServerTransportFactory.Create(options.ConnectionString),
     };
 
     /// <summary>
@@ -40,10 +42,13 @@ public static class TransportFactory
         ["ServiceControl.Transports.RabbitMQ.ConventialRoutingTopologyRabbitMQTransport, ServiceControl.Transports.RabbitMQ"] = RabbitMQClassicConventionalRouting,
         ["RabbitMQ.DirectRouting"] = RabbitMQClassicDirectRouting,
         ["ServiceControl.Transports.RabbitMQ.DirectRoutingTopologyRabbitMQTransport, ServiceControl.Transports.RabbitMQ"] = RabbitMQClassicDirectRouting,
+        ["NServiceBus.SqlServerTransport, NServiceBus.Transport.SQLServer"] = SQLServer,
+        ["NServiceBus.SqlServerTransport, NServiceBus.Transports.SQLServer"] = SQLServer,
+        ["ServiceControl.Transports.SQLServer.ServiceControlSQLServerTransport, ServiceControl.Transports.SQLServer"] = SQLServer,
     };
 
     /// <summary>ServiceControl transport types planned for v1 but not implemented yet.</summary>
-    static readonly string[] Planned = ["NetStandardAzureServiceBus", "SQLServer"];
+    static readonly string[] Planned = ["NetStandardAzureServiceBus"];
 
     /// <summary>The current name for <paramref name="transportType"/>, or null when it's unknown.</summary>
     public static string? Name(string transportType)

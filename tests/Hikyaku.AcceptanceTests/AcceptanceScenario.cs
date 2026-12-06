@@ -16,6 +16,8 @@ enum TestTransport
     Learning,
     /// <summary>Quorum queues, conventional routing, on the <see cref="TestBroker"/> container.</summary>
     RabbitMQ,
+    /// <summary>On the SQL Server test database, with the scenario's own queue schema.</summary>
+    SQLServer,
 }
 
 /// <summary>
@@ -49,6 +51,13 @@ sealed class AcceptanceScenario : IAsyncDisposable
 
     string TransportDirectory => Path.Combine(directory, "transport");
 
+    string TransportType => transport switch
+    {
+        TestTransport.RabbitMQ => TransportFactory.RabbitMQQuorumConventionalRouting,
+        TestTransport.SQLServer => TransportFactory.SQLServer,
+        _ => TransportFactory.LearningTransport,
+    };
+
     string KeysDirectory => Path.Combine(directory, "keys");
 
     /// <param name="allowLoopback">
@@ -77,11 +86,16 @@ sealed class AcceptanceScenario : IAsyncDisposable
 
         Receiver = await StubReceiver.Start();
 
-        connectionString = transport == TestTransport.RabbitMQ ? await TestBroker.NewVirtualHost() : TransportDirectory;
+        connectionString = transport switch
+        {
+            TestTransport.RabbitMQ => await TestBroker.NewVirtualHost(),
+            TestTransport.SQLServer => await TestDatabases.NewQueueSchema(),
+            _ => TransportDirectory,
+        };
 
         var environment = new Dictionary<string, string>
         {
-            ["HIKYAKU_TRANSPORTTYPE"] = transport == TestTransport.RabbitMQ ? "RabbitMQ.QuorumConventionalRouting" : "LearningTransport",
+            ["HIKYAKU_TRANSPORTTYPE"] = TransportType,
             ["HIKYAKU_INCLUDELEARNINGTRANSPORT"] = "true",
             ["HIKYAKU_CONNECTIONSTRING"] = connectionString,
             ["HIKYAKU_STORAGETYPE"] = engine.ToString(),
@@ -166,10 +180,10 @@ sealed class AcceptanceScenario : IAsyncDisposable
     async Task<IHost> StartServiceControl()
     {
         var endpointConfiguration = new EndpointConfiguration("Particular.ServiceControl");
-        // ServiceControl applies the same connection string options as Hikyaku, such as ManagementApiUrl
-        endpointConfiguration.UseTransport(transport == TestTransport.RabbitMQ
-            ? TransportFactory.Create(new TransportOptions(TransportFactory.RabbitMQQuorumConventionalRouting, connectionString, IncludeLearningTransport: false))
-            : new LearningTransport { StorageDirectory = TransportDirectory });
+        // ServiceControl applies the same connection string options as Hikyaku, such as ManagementApiUrl or Queue Schema
+        endpointConfiguration.UseTransport(transport == TestTransport.Learning
+            ? new LearningTransport { StorageDirectory = TransportDirectory }
+            : TransportFactory.Create(new TransportOptions(TransportType, connectionString, IncludeLearningTransport: false)));
         endpointConfiguration.UseSerialization<SystemJsonSerializer>();
         endpointConfiguration.Conventions().DefiningEventsAs(type => type.Namespace?.StartsWith("ServiceControl.Contracts", StringComparison.Ordinal) ?? false);
         endpointConfiguration.SendOnly();
