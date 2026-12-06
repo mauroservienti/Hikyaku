@@ -52,7 +52,8 @@ static class ApiUser
 
 static partial class ApiAuthentication
 {
-    public static void AddApiAuthentication(this IServiceCollection services, HikyakuSettings settings)
+    /// <param name="identityProvider">Null when authentication is disabled, or when setting up without running.</param>
+    public static void AddApiAuthentication(this IServiceCollection services, HikyakuSettings settings, IdentityProvider? identityProvider)
     {
         var authentication = settings.Authentication;
         if (!authentication.Enabled)
@@ -60,14 +61,14 @@ static partial class ApiAuthentication
             services.AddAuthentication(AuthenticationDisabledHandler.SchemeName)
                 .AddScheme<AuthenticationSchemeOptions, AuthenticationDisabledHandler>(AuthenticationDisabledHandler.SchemeName, null);
         }
-        else if (authentication.Source == AuthenticationSource.Explicit)
+        else if (identityProvider is not null)
         {
             services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-                .AddJwtBearer(options => ConfigureTokenValidation(options, authentication));
+                .AddJwtBearer(options => ConfigureTokenValidation(options, authentication, identityProvider));
         }
         else
         {
-            // Reading the identity provider from ServiceControl isn't built yet
+            // --setup serves no requests, so it doesn't read the identity provider
             services.AddAuthentication(RefuseAllHandler.SchemeName)
                 .AddScheme<AuthenticationSchemeOptions, RefuseAllHandler>(RefuseAllHandler.SchemeName, null);
         }
@@ -78,10 +79,10 @@ static partial class ApiAuthentication
             .AddPolicy(ApiPolicies.Administer, policy => policy.RequireRole(ApiRoles.Admin));
     }
 
-    static void ConfigureTokenValidation(JwtBearerOptions options, AuthenticationSettings authentication)
+    static void ConfigureTokenValidation(JwtBearerOptions options, AuthenticationSettings authentication, IdentityProvider identityProvider)
     {
-        options.Authority = authentication.Authority!.OriginalString;
-        options.Audience = authentication.Audience;
+        options.Authority = identityProvider.Authority.OriginalString;
+        options.Audience = identityProvider.Audience;
         options.RequireHttpsMetadata = authentication.RequireHttpsMetadata;
 
         // Claims keep the names they have in the token, so the configured claim names match them
@@ -117,34 +118,43 @@ static partial class ApiAuthentication
         principal.AddIdentity(ApiUser.Identity(subjectId, subjectName, roles, JwtBearerDefaults.AuthenticationScheme));
     }
 
-    public static void LogAuthenticationMode(this WebApplication app, HikyakuSettings settings)
+    public static void LogAuthenticationMode(this WebApplication app, HikyakuSettings settings, IdentityProvider? identityProvider)
     {
         var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Hikyaku.Api");
         var authentication = settings.Authentication;
         if (!authentication.Enabled)
         {
             LogAuthenticationDisabled(logger);
+            return;
         }
-        else if (authentication.Source == AuthenticationSource.Explicit)
-        {
-            LogValidatingTokens(logger, authentication.Authority!, authentication.Audience!);
-            if (!authentication.RequireHttpsMetadata)
-            {
-                LogHttpsMetadataNotRequired(logger);
-            }
 
-            if (authentication.RoleBasedAuthorizationEnabled)
+        if (identityProvider is null)
+        {
+            return;
+        }
+
+        LogValidatingTokens(logger, identityProvider.Authority, identityProvider.Audience);
+        if (identityProvider.ServiceControlUrl is not null)
+        {
+            LogReadFromServiceControl(logger, identityProvider.ServiceControlUrl);
+            if (!identityProvider.AuthorityPinned)
             {
-                LogReadingRoles(logger, authentication.RolesClaim);
+                LogAuthorityNotPinned(logger);
             }
-            else
-            {
-                LogEveryUserIsAdmin(logger);
-            }
+        }
+
+        if (!authentication.RequireHttpsMetadata)
+        {
+            LogHttpsMetadataNotRequired(logger);
+        }
+
+        if (authentication.RoleBasedAuthorizationEnabled)
+        {
+            LogReadingRoles(logger, authentication.RolesClaim);
         }
         else
         {
-            LogApiClosed(logger);
+            LogEveryUserIsAdmin(logger);
         }
     }
 
@@ -163,11 +173,14 @@ static partial class ApiAuthentication
     [LoggerMessage(Level = LogLevel.Warning, Message = "Role-based authorization is disabled: every signed-in user is an admin and can create and delete destinations and rules. Set Authentication:RoleBasedAuthorizationEnabled to true to read roles from the token.")]
     static partial void LogEveryUserIsAdmin(ILogger logger);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The configuration API refuses every request: this version of Hikyaku can't read the identity provider from ServiceControl yet. Set Authentication:Source to Explicit and configure Authentication:Authority and Authentication:Audience.")]
-    static partial void LogApiClosed(ILogger logger);
+    [LoggerMessage(Level = LogLevel.Information, Message = "The identity provider settings were read from ServiceControl at {ServiceControlUrl}")]
+    static partial void LogReadFromServiceControl(ILogger logger, Uri serviceControlUrl);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The trusted issuer comes from ServiceControl. Set Authentication:Authority to pin it, so a misconfigured ServiceControl can't change which issuer Hikyaku trusts.")]
+    static partial void LogAuthorityNotPinned(ILogger logger);
 }
 
-/// <summary>Authenticates no one, so every API request gets 401.</summary>
+/// <summary>Authenticates no one, so every API request gets 401. Used by <c>--setup</c>, which serves no requests.</summary>
 sealed class RefuseAllHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {

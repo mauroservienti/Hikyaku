@@ -42,7 +42,9 @@ builder.Services.AddSingleton<DestinationSender>();
 
 builder.Services.AddSingleton<ErrorQueueRecorder>();
 
-builder.Services.AddHikyakuApi(settings);
+// Read once at startup (design section 5.2). --setup serves no requests, so it doesn't need ServiceControl.
+var identityProvider = mode == HostingMode.Setup ? null : IdentityProvider.Resolve(settings);
+builder.Services.AddHikyakuApi(settings, identityProvider);
 
 // The recorder comes from the container, which is built after the endpoint is configured. Messages only fail once
 // the endpoint has started, by which time the container exists.
@@ -75,7 +77,7 @@ builder.Services.AddNServiceBusEndpoint(endpointConfiguration);
 var app = builder.Build();
 errorQueueRecorder = app.Services.GetRequiredService<ErrorQueueRecorder>();
 
-app.LogAuthenticationMode(settings);
+app.LogAuthenticationMode(settings, identityProvider);
 
 app.UseAuthentication();
 app.UseAuthorization();

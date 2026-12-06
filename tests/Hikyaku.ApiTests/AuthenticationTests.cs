@@ -21,19 +21,9 @@ public class AuthenticationTests(DatabaseEngine engine)
     public async Task StopIdentityProvider() => await identityProvider.DisposeAsync();
 
     [Test]
-    public async Task Refuses_every_API_request_while_the_identity_provider_comes_from_ServiceControl()
-    {
-        await using var host = await ApiHost.Start(engine, authenticationEnabled: true);
-
-        using var response = await Get(host, identityProvider.Token());
-
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
-    }
-
-    [Test]
     public async Task Keeps_the_health_endpoint_anonymous()
     {
-        await using var host = await ApiHost.Start(engine, authenticationEnabled: true);
+        await using var host = await StartExplicit();
 
         using var response = await host.Client.GetAsync(new Uri("/health", UriKind.Relative));
 

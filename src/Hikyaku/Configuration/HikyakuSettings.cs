@@ -8,7 +8,7 @@ namespace Hikyaku.Configuration;
 /// <summary>
 /// Settings bound from the <c>Hikyaku</c> configuration section, see docs/design.md sections 4.2 and 4.7.
 /// </summary>
-public sealed class HikyakuSettings
+public sealed class HikyakuSettings : IValidatableObject
 {
     public const string SectionName = "Hikyaku";
 
@@ -46,6 +46,8 @@ public sealed class HikyakuSettings
     /// <summary>When set, payloads link to ServicePulse 2.x, see docs/design.md section 6.4.</summary>
     public Uri? ServicePulseUrl { get; set; }
 
+    public ServiceControlSettings ServiceControl { get; set; } = new();
+
     public DataProtectionSettings DataProtection { get; set; } = new();
 
     [ValidateObjectMembers]
@@ -53,6 +55,35 @@ public sealed class HikyakuSettings
 
     [ValidateObjectMembers]
     public AuditLogSettings AuditLog { get; set; } = new();
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (!Authentication.Enabled || Authentication.Source != AuthenticationSource.ServiceControl)
+        {
+            yield break;
+        }
+
+        var url = ServiceControl.Url;
+        if (url is null)
+        {
+            yield return new ValidationResult("ServiceControl:Url is required to read the identity provider from ServiceControl. Set Authentication:Source to Explicit to configure it in Hikyaku instead.", ["ServiceControl.Url"]);
+        }
+        else if (!url.IsAbsoluteUri)
+        {
+            yield return new ValidationResult("ServiceControl:Url must be an absolute URL.", ["ServiceControl.Url"]);
+        }
+        else if (url.Scheme != Uri.UriSchemeHttps && Authentication.RequireHttpsMetadata)
+        {
+            yield return new ValidationResult("ServiceControl:Url must use HTTPS, since the identity provider is read from it. Set Authentication:RequireHttpsMetadata to false for development.", ["ServiceControl.Url"]);
+        }
+    }
+}
+
+/// <summary>The primary ServiceControl instance, see docs/design.md section 5.2.</summary>
+public sealed class ServiceControlSettings
+{
+    /// <summary>Its base URL, e.g. <c>https://servicecontrol.example.com:33333</c>.</summary>
+    public Uri? Url { get; set; }
 }
 
 /// <summary>See docs/design.md section 5.7.</summary>
@@ -78,10 +109,16 @@ public sealed class AuthenticationSettings : IValidatableObject
     /// <summary>Where the identity provider settings come from.</summary>
     public AuthenticationSource Source { get; set; } = AuthenticationSource.ServiceControl;
 
-    /// <summary>The OIDC issuer that signs access tokens. Required when <see cref="Source"/> is <c>Explicit</c>.</summary>
+    /// <summary>
+    /// The OIDC issuer that signs access tokens. Required when <see cref="Source"/> is <c>Explicit</c>; otherwise it
+    /// pins the value read from ServiceControl, which is recommended in production.
+    /// </summary>
     public Uri? Authority { get; set; }
 
-    /// <summary>The audience access tokens must be issued for. Required when <see cref="Source"/> is <c>Explicit</c>.</summary>
+    /// <summary>
+    /// The audience access tokens must be issued for. Required when <see cref="Source"/> is <c>Explicit</c>; otherwise
+    /// it overrides the value read from ServiceControl.
+    /// </summary>
     public string? Audience { get; set; }
 
     /// <summary>Refuses an authority without HTTPS. Turn off for development only.</summary>
@@ -116,14 +153,18 @@ public sealed class AuthenticationSettings : IValidatableObject
             yield return new ValidationResult("RoleBasedAuthorizationEnabled requires authentication to be enabled.", [nameof(RoleBasedAuthorizationEnabled)]);
         }
 
-        if (!Enabled || Source != AuthenticationSource.Explicit)
+        if (!Enabled)
         {
             yield break;
         }
 
+        // Required in the explicit mode; with ServiceControl as the source it pins the discovered value
         if (Authority is null)
         {
-            yield return new ValidationResult("The Authority is required when the authentication source is Explicit.", [nameof(Authority)]);
+            if (Source == AuthenticationSource.Explicit)
+            {
+                yield return new ValidationResult("The Authority is required when the authentication source is Explicit.", [nameof(Authority)]);
+            }
         }
         else if (!Authority.IsAbsoluteUri)
         {
@@ -134,7 +175,7 @@ public sealed class AuthenticationSettings : IValidatableObject
             yield return new ValidationResult("The Authority must use HTTPS. Set RequireHttpsMetadata to false for development.", [nameof(Authority)]);
         }
 
-        if (string.IsNullOrWhiteSpace(Audience))
+        if (Source == AuthenticationSource.Explicit && string.IsNullOrWhiteSpace(Audience))
         {
             yield return new ValidationResult("The Audience is required when the authentication source is Explicit.", [nameof(Audience)]);
         }

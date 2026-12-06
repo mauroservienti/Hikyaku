@@ -520,7 +520,7 @@ Hikyaku supports two modes:
 - Tokens are issued for the ServiceControl API audience. One sign-in works for both tools, and the same IdP users and roles apply.
 - Safety rules for discovery:
   - The ServiceControl URL must be HTTPS. Plain HTTP is allowed only when `Authentication.RequireHttpsMetadata=false`, which logs a warning.
-  - Discovery runs **once at startup**. Nothing changes at runtime. If the fetch fails, startup fails: Hikyaku never falls back to running without auth.
+  - Discovery runs **once at startup**. Nothing changes at runtime. If the fetch fails, startup fails: Hikyaku never falls back to running without auth. `--setup` skips it, since it serves no requests.
   - If ServiceControl reports `enabled: false`, Hikyaku refuses to start unless `Authentication.Enabled=false` is set explicitly in Hikyaku (development).
   - Any discovered value can be overridden or pinned in Hikyaku's own settings. Pinning `Authority` is recommended in production, so a tampered or misconfigured discovery endpoint can't change which issuer is trusted.
 

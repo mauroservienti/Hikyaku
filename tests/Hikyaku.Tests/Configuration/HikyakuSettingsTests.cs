@@ -13,6 +13,7 @@ public class HikyakuSettingsTests
         ["Hikyaku:TransportType"] = "LearningTransport",
         ["Hikyaku:StorageType"] = "PostgreSQL",
         ["Hikyaku:Database:ConnectionString"] = "Host=db",
+        ["Hikyaku:ServiceControl:Url"] = "https://servicecontrol.example.com",
     };
 
     [Test]
@@ -114,6 +115,31 @@ public class HikyakuSettingsTests
         };
 
         Assert.That(Load(values).Authentication.Authority, Is.EqualTo(new Uri("http://localhost:8080/realms/hikyaku")));
+    }
+
+    [TestCase(null, "true", "is required")]
+    [TestCase("http://servicecontrol.example.com", "true", "HTTPS")]
+    public void Validates_the_ServiceControl_URL_when_the_identity_provider_comes_from_it(string? url, string requireHttpsMetadata, string error)
+    {
+        var values = new Dictionary<string, string?>(Minimal)
+        {
+            ["Hikyaku:ServiceControl:Url"] = url,
+            ["Hikyaku:Authentication:RequireHttpsMetadata"] = requireHttpsMetadata,
+        };
+
+        var exception = Assert.Throws<OptionsValidationException>(() => Load(values));
+
+        Assert.That(exception.Message, Does.Contain("ServiceControl:Url").And.Contain(error));
+    }
+
+    [Test]
+    public void Refuses_a_pinned_authority_without_HTTPS()
+    {
+        var values = new Dictionary<string, string?>(Minimal) { ["Hikyaku:Authentication:Authority"] = "http://idp.example.com" };
+
+        var exception = Assert.Throws<OptionsValidationException>(() => Load(values));
+
+        Assert.That(exception.Message, Does.Contain("Authority must use HTTPS"));
     }
 
     [Test]

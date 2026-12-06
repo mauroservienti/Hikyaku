@@ -57,9 +57,18 @@ sealed class ApiHost : IAsyncDisposable
     public static async Task<ApiHost> Start(DatabaseEngine engine, bool authenticationEnabled = false, bool allowLoopback = false, IReadOnlyDictionary<string, string?>? settings = null)
     {
         var host = new ApiHost(engine, authenticationEnabled, allowLoopback, settings);
-        await SchemaInstaller.Install(host.storage, host.schema, commandTimeout: 30);
-        host.Client = host.factory.CreateClient();
-        return host;
+        try
+        {
+            await SchemaInstaller.Install(host.storage, host.schema, commandTimeout: 30);
+            host.Client = host.factory.CreateClient();
+            return host;
+        }
+        catch
+        {
+            // Hikyaku can refuse to start, which some tests expect
+            await host.DisposeAsync();
+            throw;
+        }
     }
 
     public async Task<T> Use<T>(Func<HikyakuDbContext, Task<T>> action)
