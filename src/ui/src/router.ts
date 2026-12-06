@@ -1,4 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import AuditLogView from './views/AuditLogView.vue'
+import DeliveriesView from './views/DeliveriesView.vue'
 import DestinationEditView from './views/DestinationEditView.vue'
 import DestinationsView from './views/DestinationsView.vue'
 import HealthView from './views/HealthView.vue'
@@ -15,6 +17,8 @@ export const routes: RouteRecordRaw[] = [
   { path: '/rules', name: 'rules', component: RulesView, meta: { title: 'Rules' } },
   { path: '/rules/new', name: 'new-rule', component: RuleEditView, meta: { title: 'New rule' } },
   { path: '/rules/:id', name: 'rule', component: RuleEditView, props: true, meta: { title: 'Rule' } },
+  { path: '/deliveries', name: 'deliveries', component: DeliveriesView, meta: { title: 'Deliveries' } },
+  { path: '/audit-log', name: 'audit-log', component: AuditLogView, meta: { title: 'Audit log' } },
   { path: '/:path(.*)*', name: 'not-found', component: NotFoundView, meta: { title: 'Not found' } },
 ]
 

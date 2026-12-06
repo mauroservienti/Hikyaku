@@ -12,4 +12,6 @@ export const navigation: NavigationItem[] = [
   { to: '/', label: 'Health', requires: 'reader' },
   { to: '/destinations', label: 'Destinations', requires: 'reader' },
   { to: '/rules', label: 'Rules', requires: 'reader' },
+  { to: '/deliveries', label: 'Deliveries', requires: 'reader' },
+  { to: '/audit-log', label: 'Audit log', requires: 'admin' },
 ]

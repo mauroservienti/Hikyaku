@@ -264,3 +264,13 @@ section button + button {
 .checkbox-grid label.checkbox {
   margin: 0;
 }
+
+.outcome-Delivered {
+  color: var(--color-healthy);
+}
+
+.outcome-Rejected,
+.outcome-Blocked,
+.outcome-Exhausted {
+  color: var(--color-unhealthy);
+}
