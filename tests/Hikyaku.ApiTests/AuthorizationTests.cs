@@ -63,6 +63,7 @@ public class AuthorizationTests(DatabaseEngine engine)
     }
 
     [TestCase("/api/deliveries")]
+    [TestCase("/api/error-queue")]
     public async Task Lets_readers_read(string path)
     {
         var uri = new Uri(path, UriKind.Relative);
@@ -75,6 +76,15 @@ public class AuthorizationTests(DatabaseEngine engine)
             Assert.That(reader.StatusCode, Is.EqualTo(HttpStatusCode.OK), "reader");
             Assert.That(other.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "unknown role");
         }
+    }
+
+    [TestCase("reader", HttpStatusCode.Forbidden)]
+    [TestCase("writer", HttpStatusCode.NotFound)]
+    public async Task Lets_writers_acknowledge_error_queue_entries(string role, HttpStatusCode expected)
+    {
+        using var response = await Send(HttpMethod.Post, new Uri($"/api/error-queue/{long.MaxValue}/acknowledge", UriKind.Relative), Token(role));
+
+        Assert.That(response.StatusCode, Is.EqualTo(expected));
     }
 
     [Test]
