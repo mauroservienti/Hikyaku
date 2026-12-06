@@ -6,7 +6,7 @@ It runs as an NServiceBus endpoint on the same transport as ServiceControl and s
 
 ## Status
 
-Early development: the endpoint receives ServiceControl events, skips re-sent duplicates and delivers them to webhook and Zapier destinations. Destinations can only be added directly in the database until the configuration API exists. See [docs/design.md](docs/design.md) for the design and milestones.
+Early development: the endpoint receives ServiceControl events, skips re-sent duplicates and delivers them to webhook and Zapier destinations. Destinations and rules are managed through the configuration API under `/api`; there's no UI yet. See [docs/design.md](docs/design.md) for the design and milestones.
 
 ## Local development
 
@@ -38,7 +38,16 @@ Requirements: the .NET 10 SDK and Docker.
    docker compose -f docker-compose.dev.yml exec sqlserver /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Hikyaku_dev1 -Q "CREATE DATABASE hikyaku"
    ```
 
-3. Publish sample ServiceControl events:
+3. Add a destination and a rule through the API. Outside development, URLs must use HTTPS and must not resolve to private addresses:
+
+   ```shell
+   curl -s localhost:5080/api/destinations -H 'Content-Type: application/json' \
+     -d '{"name":"Ops","type":"Zapier","url":"https://hooks.zapier.com/hooks/catch/123/abc/"}'
+   curl -s localhost:5080/api/rules -H 'Content-Type: application/json' \
+     -d '{"destinationId":"<id from the first call>","eventTypes":["MessageFailed","HeartbeatStopped"]}'
+   ```
+
+4. Publish sample ServiceControl events:
 
    ```shell
    dotnet run --project tools/Hikyaku.DevPublisher -- all

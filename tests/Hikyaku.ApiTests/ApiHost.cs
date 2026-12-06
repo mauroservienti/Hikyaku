@@ -16,7 +16,7 @@ sealed class ApiHost : IAsyncDisposable
     readonly StorageConnectionFactory storage;
     readonly WebApplicationFactory<Program> factory;
 
-    ApiHost(DatabaseEngine engine, bool authenticationEnabled)
+    ApiHost(DatabaseEngine engine, bool authenticationEnabled, bool allowLoopback)
     {
         Engine = engine;
         storage = TestDatabases.Storage(engine);
@@ -30,6 +30,12 @@ sealed class ApiHost : IAsyncDisposable
             builder.UseSetting("Hikyaku:Database:Schema", schema);
             builder.UseSetting("Hikyaku:DataProtection:KeysDirectory", Path.Combine(directory, "keys"));
             builder.UseSetting("Hikyaku:Authentication:Enabled", authenticationEnabled ? "true" : "false");
+            if (allowLoopback)
+            {
+                // For a receiver in the test, which doesn't use TLS
+                builder.UseSetting("Hikyaku:Outbound:AllowHttp", "true");
+                builder.UseSetting("Hikyaku:Outbound:AllowedNetworks:0", "127.0.0.1/32");
+            }
         });
     }
 
@@ -42,9 +48,9 @@ sealed class ApiHost : IAsyncDisposable
     /// <summary>The same key ring as Hikyaku, to seed and check encrypted secrets.</summary>
     public DestinationSecrets Secrets => Services.GetRequiredService<DestinationSecrets>();
 
-    public static async Task<ApiHost> Start(DatabaseEngine engine, bool authenticationEnabled = false)
+    public static async Task<ApiHost> Start(DatabaseEngine engine, bool authenticationEnabled = false, bool allowLoopback = false)
     {
-        var host = new ApiHost(engine, authenticationEnabled);
+        var host = new ApiHost(engine, authenticationEnabled, allowLoopback);
         await SchemaInstaller.Install(host.storage, host.schema, commandTimeout: 30);
         host.Client = host.factory.CreateClient();
         return host;

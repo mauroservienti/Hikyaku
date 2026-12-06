@@ -39,6 +39,9 @@ public sealed record Notification
 
     /// <summary>Archive and unarchive events: how many listed messages changed state, see section 3.3.</summary>
     public int? MessageCount { get; init; }
+
+    /// <summary>A sample sent from the API to try a destination, not a real event, see section 7.</summary>
+    public bool Test { get; init; }
 }
 
 /// <remarks>

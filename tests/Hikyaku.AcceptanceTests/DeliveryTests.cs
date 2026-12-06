@@ -128,6 +128,27 @@ public class DeliveryTests(DatabaseEngine engine)
     }
 
     [Test]
+    public async Task Stops_delivering_to_a_destination_once_it_is_disabled()
+    {
+        scenario = await AcceptanceScenario.Start(engine);
+        var url = scenario.Receiver.UrlFor(204);
+        var destinationId = await scenario.AddWebhook(url, ["MessageFailed"]);
+
+        await scenario.Publish(MessageFailed(Guid.NewGuid().ToString()));
+        await scenario.WaitForDeliveryLog(entries => entries.Count > 0);
+
+        await scenario.SetEnabled(destinationId, enabled: false);
+        await scenario.Publish(MessageFailed(Guid.NewGuid().ToString()));
+        await scenario.WaitUntilIdle();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await scenario.DeliveryLog(), Has.Count.EqualTo(1));
+            Assert.That(scenario.Receiver.RequestsTo(url), Has.Count.EqualTo(1));
+        }
+    }
+
+    [Test]
     public async Task Records_a_rejection_without_retrying()
     {
         scenario = await AcceptanceScenario.Start(engine);

@@ -1,5 +1,7 @@
 using System.Text.Json.Serialization;
+using Hikyaku.Api.AuditLog;
 using Hikyaku.Api.Destinations;
+using Hikyaku.Api.Rules;
 using Hikyaku.Configuration;
 
 namespace Hikyaku.Api;
@@ -14,6 +16,8 @@ static class HikyakuApi
         services.AddScoped<ApiDatabase>();
         services.AddScoped<AuditTrail>();
         services.AddSingleton<DestinationEditor>();
+        services.AddSingleton<AuditLogCleanup>();
+        services.AddHostedService(provider => provider.GetRequiredService<AuditLogCleanup>());
         services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     }
 
@@ -21,5 +25,7 @@ static class HikyakuApi
     {
         var api = app.MapGroup("/api");
         api.MapDestinations();
+        api.MapRules();
+        api.MapAuditLog();
     }
 }

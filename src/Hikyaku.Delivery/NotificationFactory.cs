@@ -8,6 +8,25 @@ namespace Hikyaku.Delivery;
 /// </summary>
 public sealed class NotificationFactory(TimeProvider timeProvider)
 {
+    /// <summary>
+    /// A made-up <c>MessageFailed</c> marked as a test, with every field a real one has, so receivers such as Zapier
+    /// can map them before the first real failure.
+    /// </summary>
+    public Notification Sample() => new()
+    {
+        NotificationId = Guid.NewGuid(),
+        EventType = nameof(MessageFailed),
+        Severity = Severity.Error,
+        OccurredAt = Now,
+        EndpointName = "Hikyaku.Sample",
+        Host = "sample-host",
+        MessageType = "Hikyaku.Sample.SampleMessage",
+        FailedMessageId = Guid.Empty.ToString(),
+        ExceptionType = "System.InvalidOperationException",
+        ExceptionMessage = "This is a test notification sent by Hikyaku.",
+        Test = true,
+    };
+
     public Notification Create(MessageFailed message)
     {
         ArgumentNullException.ThrowIfNull(message);

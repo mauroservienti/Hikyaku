@@ -580,7 +580,7 @@ Hikyaku uses ServiceControl's three role names ([docs](https://docs.particular.n
   - Default: a mounted volume (`/keys`) in a container, set with `DataProtection.KeysDirectory` (`HIKYAKU_DATAPROTECTION_KEYSDIRECTORY`). Outside a container the ASP.NET Core default location is used unless the setting is set.
   - Production: Azure Key Vault (`Hikyaku:DataProtection:*` settings), or a mounted directory with stricter permissions.
   - Storing the key ring in the database (the EF Core key store) is deliberately not offered.
-- The API never returns a secret. Responses include a masked form (`https://hooks.zapier.com/hooks/catch/****/****/`) and a `hasSecret` flag. Updating a destination without a new secret keeps the existing one.
+- The API never returns a secret. Responses include a masked URL (`https://hooks.zapier.com/hooks/catch/****/****/`), header names with masked values, and a `hasSigningSecret` flag. Updating a destination without a new secret keeps the existing one: an omitted URL or signing secret is kept, an empty signing secret removes it, and a header sent with a null value keeps its stored value.
 - Webhook URLs, tokens and connection strings never appear in logs, traces or exception messages. A redaction pass runs on `HttpRequestException` messages, and outbound HTTP logging is off.
 - Database backups contain ciphertext. Without the key ring the secrets can't be recovered, which is intentional. The key ring must be backed up separately.
 
@@ -605,7 +605,7 @@ Admins can enter any URL and the server calls it from inside the network, so all
 
 ### 5.7 Config audit log
 
-Every create, update or delete of a destination or rule, and every acknowledgement of an error-queue entry, is recorded with **the user who made the change**: their OIDC subject ID (`sub`, or the configured subject claim) and display name. Each entry also has the timestamp, action, entity, and the changed field names (secret values are never recorded). The log is visible to `admin`, written to the `Hikyaku.Audit` log category as structured JSON, and kept 1 year by default.
+Every create, update or delete of a destination or rule, and every acknowledgement of an error-queue entry, is recorded with **the user who made the change**: their OIDC subject ID (`sub`, or the configured subject claim) and display name. Each entry also has the timestamp, action, entity, and the changed field names (secret values are never recorded). The log is visible to `admin`, written to the `Hikyaku.Audit` log category as structured JSON, and kept 1 year by default (`AuditLog.Retention`, `HIKYAKU_AUDITLOG_RETENTION`, e.g. `730.00:00:00`). Expired entries are deleted hourly. Teams whose own tools read the `AuditLog` table and decide when entries go can turn this off with `AuditLog.CleanupEnabled=false` (`HIKYAKU_AUDITLOG_CLEANUPENABLED`); Hikyaku then logs a warning at startup and never deletes entries. Exporting alone doesn't need it: the `Hikyaku.Audit` log category already carries every entry.
 
 ### 5.8 HTTP hardening
 
@@ -668,7 +668,7 @@ Zapier works best with flat JSON, so the payload is flat. Fields that don't appl
 }
 ```
 
-The schema is versioned. Breaking changes bump `schemaVersion`, and each destination stays pinned to the version it was created with until an admin changes it.
+Test notifications sent from the API (section 7) carry `"test": true`; real ones don't have the field. The schema is versioned. Breaking changes bump `schemaVersion`, and each destination stays pinned to the version it was created with until an admin changes it.
 
 ### 6.4 ServicePulse links
 
@@ -703,11 +703,11 @@ All under `/api`, JSON, bearer auth unless noted.
 | `PUT /destinations/{id}` | writer | |
 | `POST /destinations`, `DELETE /destinations/{id}` | admin | |
 | `POST /destinations/{id}/test` | writer | Sends a sample notification marked `"test": true` |
-| `GET /rules` | reader | |
+| `GET /rules?destination=`, `GET /rules/{id}` | reader | |
 | `PUT /rules/{id}` | writer | |
 | `POST /rules`, `DELETE /rules/{id}` | admin | |
 | `GET /deliveries?destination=&outcome=&eventType=&from=&to=` | reader | Paged delivery log |
-| `GET /audit-log` | admin | Config changes |
+| `GET /audit-log?before=&limit=&entityId=` | admin | Config changes, newest first, paged |
 
 Orchestrator probes, anonymous and minimal: `GET /health` (liveness) and `GET /health/ready` (endpoint started, database reachable). They return only a status, so they leak nothing.
 

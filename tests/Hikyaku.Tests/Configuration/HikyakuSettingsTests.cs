@@ -31,6 +31,9 @@ public class HikyakuSettingsTests
             Assert.That(settings.Database.Schema, Is.EqualTo("hikyaku"));
             Assert.That(settings.Database.CommandTimeout, Is.EqualTo(30));
             Assert.That(settings.Outbox.DeduplicationWindow, Is.EqualTo(TimeSpan.FromDays(7)));
+            Assert.That(settings.Authentication.Enabled, Is.True);
+            Assert.That(settings.AuditLog.Retention, Is.EqualTo(TimeSpan.FromDays(365)));
+            Assert.That(settings.AuditLog.CleanupEnabled, Is.True);
         }
     }
 
@@ -46,10 +49,11 @@ public class HikyakuSettingsTests
         Assert.That(exception.Message, Does.Contain(key.Split(':')[^1]));
     }
 
-    [Test]
-    public void Rejects_out_of_range_values()
+    [TestCase("Hikyaku:MaximumConcurrencyLevel", "0")]
+    [TestCase("Hikyaku:AuditLog:Retention", "00:30:00")]
+    public void Rejects_out_of_range_values(string key, string value)
     {
-        var values = new Dictionary<string, string?>(Minimal) { ["Hikyaku:MaximumConcurrencyLevel"] = "0" };
+        var values = new Dictionary<string, string?>(Minimal) { [key] = value };
 
         Assert.Throws<OptionsValidationException>(() => Load(values));
     }

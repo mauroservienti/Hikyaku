@@ -1,7 +1,7 @@
-using Hikyaku.Delivery;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Hikyaku.Storage;
 using Hikyaku.Storage.Entities;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -21,7 +21,7 @@ sealed class AcceptanceScenario : IAsyncDisposable
     readonly DatabaseEngine engine;
     readonly string schema = TestDatabases.NewSchema();
     readonly StorageConnectionFactory storage;
-    DestinationSecrets secrets = null!;
+    HttpClient? api;
     IHost? serviceControl;
 
     AcceptanceScenario(DatabaseEngine engine)
@@ -62,9 +62,6 @@ sealed class AcceptanceScenario : IAsyncDisposable
         Directory.CreateDirectory(TransportDirectory);
         Directory.CreateDirectory(KeysDirectory);
 
-        // The same key ring and application name as Hikyaku, so it can decrypt the destinations seeded here
-        secrets = new DestinationSecrets(DataProtectionProvider.Create(new DirectoryInfo(KeysDirectory), builder => builder.SetApplicationName("Hikyaku")));
-
         Receiver = await StubReceiver.Start();
 
         var environment = new Dictionary<string, string>
@@ -78,6 +75,8 @@ sealed class AcceptanceScenario : IAsyncDisposable
             ["HIKYAKU_DATAPROTECTION_KEYSDIRECTORY"] = KeysDirectory,
             ["HIKYAKU_SERVICEPULSEURL"] = "https://servicepulse.example.com/",
             ["HIKYAKU_OUTBOUND_ALLOWHTTP"] = "true",
+            // The tests configure Hikyaku through its API, as an anonymous admin
+            ["HIKYAKU_AUTHENTICATION_ENABLED"] = "false",
         };
 
         if (allowLoopback)
@@ -86,43 +85,55 @@ sealed class AcceptanceScenario : IAsyncDisposable
         }
 
         Hikyaku = await HikyakuProcess.Start(environment);
+        api = new HttpClient { BaseAddress = Hikyaku.Url };
     }
 
     /// <summary>
-    /// Adds an enabled webhook destination with one rule for <paramref name="eventTypes"/>. Hikyaku has already
-    /// created the schema; it reads the rules when the first event arrives.
+    /// Adds an enabled webhook destination with one rule for <paramref name="eventTypes"/>, through the API.
     /// </summary>
     public async Task<Guid> AddWebhook(Uri url, string[] eventTypes, string? signingSecret = null, IReadOnlyDictionary<string, string>? headers = null)
     {
-        var now = DateTimeOffset.UtcNow;
-        var destination = new Destination
+        var destination = await Send(HttpMethod.Post, "/api/destinations", new
         {
-            Id = Guid.NewGuid(),
-            Name = $"Webhook {url.AbsolutePath}",
-            Type = DestinationType.Webhook,
-            Enabled = true,
-            EncryptedUrl = secrets.Protect(url.AbsoluteUri),
-            EncryptedSigningSecret = signingSecret is null ? null : secrets.Protect(signingSecret),
-            EncryptedHeaders = headers is null ? null : secrets.ProtectHeaders(headers),
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        destination.Rules.Add(new Rule
-        {
-            Id = Guid.NewGuid(),
-            Enabled = true,
-            EventTypes = [.. eventTypes],
-            CreatedAt = now,
-            UpdatedAt = now,
+            name = $"Webhook {url.AbsolutePath}",
+            type = "Webhook",
+            url = url.AbsoluteUri,
+            signingSecret,
+            headers,
         });
+        var destinationId = destination.GetProperty("id").GetGuid();
 
-        await Use(db =>
+        await Send(HttpMethod.Post, "/api/rules", new { destinationId, eventTypes });
+
+        return destinationId;
+    }
+
+    /// <summary>Enables or disables a destination through the API, keeping its other settings.</summary>
+    public async Task SetEnabled(Guid destinationId, bool enabled)
+    {
+        var destination = await Send(HttpMethod.Get, $"/api/destinations/{destinationId}");
+
+        await Send(HttpMethod.Put, $"/api/destinations/{destinationId}", new
         {
-            db.Destinations.Add(destination);
-            return db.SaveChangesAsync();
+            name = destination.GetProperty("name").GetString(),
+            type = destination.GetProperty("type").GetString(),
+            enabled,
+            includeExceptionText = destination.GetProperty("includeExceptionText").GetBoolean(),
         });
+    }
 
-        return destination.Id;
+    async Task<JsonElement> Send(HttpMethod method, string path, object? body = null)
+    {
+        using var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative)) { Content = body is null ? null : JsonContent.Create(body) };
+        using var response = await api!.SendAsync(request);
+        var content = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException($"{method} {path} answered {(int)response.StatusCode}: {content}");
+        }
+
+        using var json = JsonDocument.Parse(content);
+        return json.RootElement.Clone();
     }
 
     /// <summary>Publishes the events as ServiceControl does: JSON, from its endpoint, on the shared transport.</summary>
@@ -226,6 +237,8 @@ sealed class AcceptanceScenario : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        api?.Dispose();
+
         if (serviceControl is not null)
         {
             await serviceControl.StopAsync();
