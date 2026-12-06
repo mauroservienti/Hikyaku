@@ -9,6 +9,7 @@
         "ASPNETCORE_ENVIRONMENT": "Development",
         "HIKYAKU_TRANSPORTTYPE": "LearningTransport",
         "HIKYAKU_INCLUDELEARNINGTRANSPORT": "true",
+        "HIKYAKU_AUTHENTICATION_ENABLED": "false",
         "HIKYAKU_STORAGETYPE": "PostgreSQL",
         "HIKYAKU_DATABASE_CONNECTIONSTRING": "Host=localhost;Database=hikyaku;Username=hikyaku;Password=hikyaku"
       }
@@ -21,6 +22,7 @@
         "ASPNETCORE_ENVIRONMENT": "Development",
         "HIKYAKU_TRANSPORTTYPE": "LearningTransport",
         "HIKYAKU_INCLUDELEARNINGTRANSPORT": "true",
+        "HIKYAKU_AUTHENTICATION_ENABLED": "false",
         "HIKYAKU_STORAGETYPE": "SQLServer",
         "HIKYAKU_DATABASE_CONNECTIONSTRING": "Server=localhost;Database=hikyaku;User Id=sa;Password=Hikyaku_dev1;TrustServerCertificate=true"
       }

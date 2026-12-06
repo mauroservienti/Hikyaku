@@ -1,4 +1,5 @@
 using Hikyaku;
+using Hikyaku.Api;
 using Hikyaku.Configuration;
 using Hikyaku.Delivery;
 using Hikyaku.Delivery.Outbound;
@@ -40,6 +41,8 @@ builder.Services.AddSingleton<DestinationSecrets>();
 
 builder.Services.AddSingleton<ErrorQueueRecorder>();
 
+builder.Services.AddHikyakuApi(settings);
+
 // The recorder comes from the container, which is built after the endpoint is configured. Messages only fail once
 // the endpoint has started, by which time the container exists.
 ErrorQueueRecorder? errorQueueRecorder = null;
@@ -71,7 +74,13 @@ builder.Services.AddNServiceBusEndpoint(endpointConfiguration);
 var app = builder.Build();
 errorQueueRecorder = app.Services.GetRequiredService<ErrorQueueRecorder>();
 
+app.LogAuthenticationMode(settings);
+
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.MapGet("/health", () => Results.Ok());
+app.MapHikyakuApi();
 
 await app.RunAsync();
 
