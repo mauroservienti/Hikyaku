@@ -60,6 +60,12 @@ public sealed class AuditLogSettings
     /// <summary>How long configuration changes are kept. Older entries are deleted.</summary>
     [Range(typeof(TimeSpan), "1.00:00:00", "3650.00:00:00")]
     public TimeSpan Retention { get; set; } = TimeSpan.FromDays(365);
+
+    /// <summary>
+    /// When false, Hikyaku never deletes audit log entries, and <see cref="Retention"/> is ignored. For teams whose own
+    /// tools read the table and decide when entries go.
+    /// </summary>
+    public bool CleanupEnabled { get; set; } = true;
 }
 
 /// <summary>Who may call the configuration API, see docs/design.md section 5.2.</summary>

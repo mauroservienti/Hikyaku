@@ -33,6 +33,7 @@ public class HikyakuSettingsTests
             Assert.That(settings.Outbox.DeduplicationWindow, Is.EqualTo(TimeSpan.FromDays(7)));
             Assert.That(settings.Authentication.Enabled, Is.True);
             Assert.That(settings.AuditLog.Retention, Is.EqualTo(TimeSpan.FromDays(365)));
+            Assert.That(settings.AuditLog.CleanupEnabled, Is.True);
         }
     }
 
