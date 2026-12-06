@@ -757,7 +757,7 @@ Orchestrator probes, anonymous and minimal: `GET /health` (liveness) and `GET /h
 
 ## 9. Deployment
 
-- **Container image:** `hikyaku`, non-root user, port 8080, volume `/keys` (Data Protection key ring). Storage is an external SQL Server or PostgreSQL database (4.7).
+- **Container image:** `hikyaku`, built by the `Dockerfile` at the repository root: the UI in a Node stage, then `dotnet publish` on the .NET SDK, on the default ASP.NET runtime image, which includes ICU for SQL Server. It adds the Kerberos library, which Npgsql and SqlClient load for integrated authentication. It runs as the image's non-root `app` user, listens on port 8080, logs JSON to stdout, and declares the volume `/keys` (Data Protection key ring). Storage is an external SQL Server or PostgreSQL database (4.7). CI builds the image and starts it with RabbitMQ and PostgreSQL on every pull request.
 - **Commands:**
   - default: run.
   - `--setup`: create queues and transport infrastructure, the schema, the outbox table and Hikyaku's tables, then exit. This and `--setup-and-run` are the only modes that need rights to create queues or change the schema.

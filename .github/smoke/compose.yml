@@ -1,0 +1,32 @@
+# Starts the image built in CI with RabbitMQ and PostgreSQL, see the container job in ci.yml
+services:
+  rabbitmq:
+    image: rabbitmq:4-management
+    healthcheck:
+      test: rabbitmq-diagnostics -q ping
+      interval: 5s
+      retries: 20
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: hikyaku
+      POSTGRES_USER: hikyaku
+      POSTGRES_PASSWORD: hikyaku
+    healthcheck:
+      test: pg_isready -U hikyaku
+      interval: 2s
+      retries: 20
+  hikyaku:
+    image: hikyaku:ci
+    command: ["--setup-and-run"]
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+    environment:
+      HIKYAKU_TRANSPORTTYPE: RabbitMQ.QuorumConventionalRouting
+      HIKYAKU_CONNECTIONSTRING: host=rabbitmq;username=guest;password=guest
+      HIKYAKU_STORAGETYPE: PostgreSQL
+      HIKYAKU_DATABASE_CONNECTIONSTRING: Host=postgres;Database=hikyaku;Username=hikyaku;Password=hikyaku
+      HIKYAKU_AUTHENTICATION_ENABLED: "false"
+    ports:
+      - "18080:8080"
