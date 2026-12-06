@@ -69,6 +69,24 @@ sealed class StubIdentityProvider : IAsyncDisposable
         });
     }
 
+    /// <summary>Hikyaku settings that trust this provider, plus <paramref name="settings"/>.</summary>
+    public Dictionary<string, string?> Settings(Dictionary<string, string?>? settings = null)
+    {
+        var all = new Dictionary<string, string?>
+        {
+            ["Hikyaku:Authentication:Source"] = "Explicit",
+            ["Hikyaku:Authentication:Authority"] = Authority,
+            ["Hikyaku:Authentication:Audience"] = Audience,
+            ["Hikyaku:Authentication:RequireHttpsMetadata"] = "false",
+        };
+        foreach (var (key, value) in settings ?? [])
+        {
+            all[key] = value;
+        }
+
+        return all;
+    }
+
     /// <summary>A key the provider doesn't publish, to sign tokens Hikyaku must refuse.</summary>
     public static SecurityKey OtherKey() => NewKey();
 

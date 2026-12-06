@@ -34,6 +34,8 @@ public class HikyakuSettingsTests
             Assert.That(settings.Authentication.Enabled, Is.True);
             Assert.That(settings.Authentication.Source, Is.EqualTo(AuthenticationSource.ServiceControl));
             Assert.That(settings.Authentication.RequireHttpsMetadata, Is.True);
+            Assert.That(settings.Authentication.RoleBasedAuthorizationEnabled, Is.False);
+            Assert.That(settings.Authentication.RolesClaim, Is.EqualTo("roles"));
             Assert.That(settings.Authentication.SubjectIdClaim, Is.EqualTo("sub"));
             Assert.That(settings.Authentication.SubjectNameClaim, Is.EqualTo("preferred_username"));
             Assert.That(settings.AuditLog.Retention, Is.EqualTo(TimeSpan.FromDays(365)));
@@ -112,6 +114,20 @@ public class HikyakuSettingsTests
         };
 
         Assert.That(Load(values).Authentication.Authority, Is.EqualTo(new Uri("http://localhost:8080/realms/hikyaku")));
+    }
+
+    [Test]
+    public void Refuses_role_based_authorization_without_authentication()
+    {
+        var values = new Dictionary<string, string?>(Minimal)
+        {
+            ["Hikyaku:Authentication:Enabled"] = "false",
+            ["Hikyaku:Authentication:RoleBasedAuthorizationEnabled"] = "true",
+        };
+
+        var exception = Assert.Throws<OptionsValidationException>(() => Load(values));
+
+        Assert.That(exception.Message, Does.Contain("RoleBasedAuthorizationEnabled"));
     }
 
     [Test]

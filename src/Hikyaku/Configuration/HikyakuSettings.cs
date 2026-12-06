@@ -87,6 +87,19 @@ public sealed class AuthenticationSettings : IValidatableObject
     /// <summary>Refuses an authority without HTTPS. Turn off for development only.</summary>
     public bool RequireHttpsMetadata { get; set; } = true;
 
+    /// <summary>
+    /// Reads the user's roles from the token. When false, the default as in ServiceControl, every signed-in user is
+    /// an admin.
+    /// </summary>
+    public bool RoleBasedAuthorizationEnabled { get; set; }
+
+    /// <summary>
+    /// The token claim with the user's roles: a claim name, or a dotted path into a JSON object claim such as
+    /// <c>realm_access.roles</c>. ServiceControl's default.
+    /// </summary>
+    [Required]
+    public string RolesClaim { get; set; } = "roles";
+
     /// <summary>The token claim with the user's stable ID, recorded in the audit log. ServiceControl's default.</summary>
     [Required]
     public string SubjectIdClaim { get; set; } = "sub";
@@ -97,6 +110,12 @@ public sealed class AuthenticationSettings : IValidatableObject
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
+        if (!Enabled && RoleBasedAuthorizationEnabled)
+        {
+            // As in ServiceControl: roles can't be read without a token
+            yield return new ValidationResult("RoleBasedAuthorizationEnabled requires authentication to be enabled.", [nameof(RoleBasedAuthorizationEnabled)]);
+        }
+
         if (!Enabled || Source != AuthenticationSource.Explicit)
         {
             yield break;

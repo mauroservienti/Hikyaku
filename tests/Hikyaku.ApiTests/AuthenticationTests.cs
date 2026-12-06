@@ -110,22 +110,8 @@ public class AuthenticationTests(DatabaseEngine engine)
         }
     }
 
-    Task<ApiHost> StartExplicit(Dictionary<string, string?>? settings = null)
-    {
-        var all = new Dictionary<string, string?>
-        {
-            ["Hikyaku:Authentication:Source"] = "Explicit",
-            ["Hikyaku:Authentication:Authority"] = identityProvider.Authority,
-            ["Hikyaku:Authentication:Audience"] = StubIdentityProvider.Audience,
-            ["Hikyaku:Authentication:RequireHttpsMetadata"] = "false",
-        };
-        foreach (var (key, value) in settings ?? [])
-        {
-            all[key] = value;
-        }
-
-        return ApiHost.Start(engine, authenticationEnabled: true, settings: all);
-    }
+    Task<ApiHost> StartExplicit(Dictionary<string, string?>? settings = null) =>
+        ApiHost.Start(engine, authenticationEnabled: true, settings: identityProvider.Settings(settings));
 
     static async Task<HttpResponseMessage> Get(ApiHost host, string? token)
     {

@@ -99,7 +99,7 @@ static partial class ApiAuthentication
 
     /// <summary>
     /// Every change is recorded with the user who made it (section 5.7), so a token without the subject claims is
-    /// refused, as ServiceControl does. Every authenticated user is an admin until roles are read from the token.
+    /// refused. With role-based authorization off, every authenticated user is an admin, as in ServiceControl.
     /// </summary>
     static void AddUser(TokenValidatedContext context, AuthenticationSettings authentication)
     {
@@ -113,7 +113,8 @@ static partial class ApiAuthentication
             return;
         }
 
-        principal.AddIdentity(ApiUser.Identity(subjectId, subjectName, [ApiRoles.Admin], JwtBearerDefaults.AuthenticationScheme));
+        var roles = authentication.RoleBasedAuthorizationEnabled ? TokenRoles.Read(principal, authentication.RolesClaim) : [ApiRoles.Admin];
+        principal.AddIdentity(ApiUser.Identity(subjectId, subjectName, roles, JwtBearerDefaults.AuthenticationScheme));
     }
 
     public static void LogAuthenticationMode(this WebApplication app, HikyakuSettings settings)
@@ -131,6 +132,15 @@ static partial class ApiAuthentication
             {
                 LogHttpsMetadataNotRequired(logger);
             }
+
+            if (authentication.RoleBasedAuthorizationEnabled)
+            {
+                LogReadingRoles(logger, authentication.RolesClaim);
+            }
+            else
+            {
+                LogEveryUserIsAdmin(logger);
+            }
         }
         else
         {
@@ -146,6 +156,12 @@ static partial class ApiAuthentication
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Authentication:RequireHttpsMetadata is false: the identity provider's metadata and signing keys can be read over plain HTTP. Use this for development only.")]
     static partial void LogHttpsMetadataNotRequired(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Roles are read from the {RolesClaim} token claim")]
+    static partial void LogReadingRoles(ILogger logger, string rolesClaim);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Role-based authorization is disabled: every signed-in user is an admin and can create and delete destinations and rules. Set Authentication:RoleBasedAuthorizationEnabled to true to read roles from the token.")]
+    static partial void LogEveryUserIsAdmin(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The configuration API refuses every request: this version of Hikyaku can't read the identity provider from ServiceControl yet. Set Authentication:Source to Explicit and configure Authentication:Authority and Authentication:Audience.")]
     static partial void LogApiClosed(ILogger logger);
