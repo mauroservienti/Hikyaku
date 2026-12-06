@@ -3,6 +3,7 @@ using Hikyaku.Api;
 using Hikyaku.Configuration;
 using Hikyaku.Delivery;
 using Hikyaku.Delivery.Outbound;
+using Hikyaku.Health;
 using Hikyaku.Messaging;
 using Hikyaku.Messaging.ServiceControlEvents;
 using Hikyaku.Storage;
@@ -41,6 +42,7 @@ builder.Services.AddSingleton<DestinationSecrets>();
 builder.Services.AddSingleton<DestinationSender>();
 
 builder.Services.AddSingleton<ErrorQueueRecorder>();
+builder.Services.AddReadinessChecks();
 
 // Read once at startup (design section 5.2). --setup serves no requests, so it doesn't need ServiceControl.
 var identityProvider = mode == HostingMode.Setup ? null : IdentityProvider.Resolve(settings);
@@ -88,7 +90,7 @@ app.LogAuthenticationMode(settings, identityProvider);
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapGet("/health", () => Results.Ok());
+app.MapProbes();
 app.MapHikyakuApi();
 
 await app.RunAsync();
