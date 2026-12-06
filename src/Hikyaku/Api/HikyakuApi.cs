@@ -35,5 +35,6 @@ static class HikyakuApi
         api.MapErrorQueue();
         api.MapAuditLog();
         api.MapAuthConfiguration();
+        api.MapHealthReport();
     }
 }

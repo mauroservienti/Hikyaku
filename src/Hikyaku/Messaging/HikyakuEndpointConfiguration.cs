@@ -1,4 +1,5 @@
 using Hikyaku.Configuration;
+using Hikyaku.Health;
 using Hikyaku.Storage;
 using Hikyaku.Transports;
 using NServiceBus.Faults;
@@ -15,7 +16,8 @@ static class HikyakuEndpointConfiguration
     public const string ContractsNamespace = "ServiceControl.Contracts";
 
     /// <param name="onSentToErrorQueue">Records messages moved to the error queue, see docs/design.md section 3.6.</param>
-    public static EndpointConfiguration Create(HikyakuSettings settings, StorageConnectionFactory storage, Func<FailedMessage, CancellationToken, Task>? onSentToErrorQueue = null)
+    /// <param name="activity">Records when messages are received, for the health report (section 7.1).</param>
+    public static EndpointConfiguration Create(HikyakuSettings settings, StorageConnectionFactory storage, Func<FailedMessage, CancellationToken, Task>? onSentToErrorQueue = null, ProcessingActivity? activity = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(storage);
@@ -41,6 +43,11 @@ static class HikyakuEndpointConfiguration
         }
         endpointConfiguration.LimitMessageProcessingConcurrencyTo(settings.MaximumConcurrencyLevel);
         // No auditing: processing these events must not show up in ServiceControl audit data
+
+        if (activity is not null)
+        {
+            endpointConfiguration.Pipeline.Register(new ProcessingActivityBehavior(activity), "Records when messages are received, for the health report");
+        }
 
         var persistence = endpointConfiguration.UsePersistence<SqlPersistence>();
         if (storage.Engine == DatabaseEngine.PostgreSQL)

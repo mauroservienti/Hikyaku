@@ -46,6 +46,9 @@ sealed class ApiHost : IAsyncDisposable
 
     public DatabaseEngine Engine { get; }
 
+    /// <summary>Hikyaku's schema, unquoted.</summary>
+    public string Schema => schema;
+
     public HttpClient Client { get; private set; } = null!;
 
     public IServiceProvider Services => factory.Services;

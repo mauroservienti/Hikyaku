@@ -64,6 +64,7 @@ public class AuthorizationTests(DatabaseEngine engine)
 
     [TestCase("/api/deliveries")]
     [TestCase("/api/error-queue")]
+    [TestCase("/api/health-report")]
     public async Task Lets_readers_read(string path)
     {
         var uri = new Uri(path, UriKind.Relative);

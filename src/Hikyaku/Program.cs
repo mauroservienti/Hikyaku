@@ -43,6 +43,8 @@ builder.Services.AddSingleton<DestinationSender>();
 
 builder.Services.AddSingleton<ErrorQueueRecorder>();
 builder.Services.AddReadinessChecks();
+var processingActivity = new ProcessingActivity(TimeProvider.System);
+builder.Services.AddSingleton(processingActivity);
 
 // Read once at startup (design section 5.2). --setup serves no requests, so it doesn't need ServiceControl.
 var identityProvider = mode == HostingMode.Setup ? null : IdentityProvider.Resolve(settings);
@@ -52,12 +54,14 @@ if (mode != HostingMode.Setup)
 {
     builder.Services.AddSingleton<RetentionCleanup>();
     builder.Services.AddHostedService(provider => provider.GetRequiredService<RetentionCleanup>());
+    builder.Services.AddSingleton<HealthMonitor>();
+    builder.Services.AddHostedService(provider => provider.GetRequiredService<HealthMonitor>());
 }
 
 // The recorder comes from the container, which is built after the endpoint is configured. Messages only fail once
 // the endpoint has started, by which time the container exists.
 ErrorQueueRecorder? errorQueueRecorder = null;
-var endpointConfiguration = HikyakuEndpointConfiguration.Create(settings, storage, (message, cancellationToken) => errorQueueRecorder!.Record(message, cancellationToken));
+var endpointConfiguration = HikyakuEndpointConfiguration.Create(settings, storage, (message, cancellationToken) => errorQueueRecorder!.Record(message, cancellationToken), processingActivity);
 
 if (mode != HostingMode.Run)
 {

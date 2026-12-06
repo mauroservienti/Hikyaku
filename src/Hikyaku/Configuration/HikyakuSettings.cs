@@ -65,6 +65,9 @@ public sealed class HikyakuSettings : IValidatableObject
     [ValidateObjectMembers]
     public CleanupSettings Cleanup { get; set; } = new();
 
+    [ValidateObjectMembers]
+    public HealthSettings Health { get; set; } = new();
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (!Authentication.Enabled || Authentication.Source != AuthenticationSource.ServiceControl)
@@ -119,6 +122,18 @@ public sealed class CleanupSettings
     /// <summary>How often expired rows are deleted.</summary>
     [Range(typeof(TimeSpan), "00:01:00", "1.00:00:00")]
     public TimeSpan Interval { get; set; } = TimeSpan.FromHours(1);
+}
+
+/// <summary>See docs/design.md section 7.1.</summary>
+public sealed class HealthSettings
+{
+    /// <summary>How long without any event from ServiceControl before the health report is degraded.</summary>
+    [Range(typeof(TimeSpan), "00:01:00", "365.00:00:00")]
+    public TimeSpan NoEventsWarningAfter { get; set; } = TimeSpan.FromHours(24);
+
+    /// <summary>How many failed deliveries in a row to one destination before the health report is degraded.</summary>
+    [Range(1, 1000)]
+    public int ConsecutiveFailuresWarning { get; set; } = 5;
 }
 
 /// <summary>See docs/design.md section 5.7.</summary>

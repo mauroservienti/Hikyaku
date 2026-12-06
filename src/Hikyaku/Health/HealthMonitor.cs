@@ -1,0 +1,277 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Security.Cryptography;
+using Hikyaku.Configuration;
+using Hikyaku.Storage;
+using Hikyaku.Storage.Entities;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+
+namespace Hikyaku.Health;
+
+/// <summary>
+/// Runs the checks of docs/design.md section 7.1 every <see cref="Interval"/> and keeps the last report, so reading
+/// the report doesn't load the database. A check that fails is reported as unhealthy, and the others still run.
+/// </summary>
+sealed partial class HealthMonitor(
+    HikyakuSettings settings,
+    StorageConnectionFactory storage,
+    ProcessingActivity activity,
+    IHostApplicationLifetime lifetime,
+    IDataProtectionProvider dataProtection,
+    IKeyManager keyManager,
+    TimeProvider timeProvider,
+    ILogger<HealthMonitor> logger) : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
+
+    static readonly DeliveryOutcome[] Failures = [DeliveryOutcome.Rejected, DeliveryOutcome.Blocked, DeliveryOutcome.Exhausted];
+
+    static readonly string Version =
+        typeof(HealthMonitor).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+
+    readonly SemaphoreSlim gate = new(1, 1);
+    HealthReport? latest;
+
+    /// <summary>The last report, or a new one when none was made yet.</summary>
+    public async Task<HealthReport> Current(CancellationToken cancellationToken) =>
+        Volatile.Read(ref latest) ?? await Check(cancellationToken).ConfigureAwait(false);
+
+    public async Task<HealthReport> Check(CancellationToken cancellationToken)
+    {
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var report = await Run(cancellationToken).ConfigureAwait(false);
+            Volatile.Write(ref latest, report);
+            return report;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    public override void Dispose()
+    {
+        gate.Dispose();
+        base.Dispose();
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        // The endpoint starts after this service, so the first check waits for it
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using (lifetime.ApplicationStarted.Register(() => started.TrySetResult()))
+        {
+            await started.Task.WaitAsync(stoppingToken).ConfigureAwait(false);
+        }
+
+        using var timer = new PeriodicTimer(Interval, timeProvider);
+        do
+        {
+            try
+            {
+                await Check(stoppingToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                LogFailed(logger, exception);
+            }
+        }
+        while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
+    }
+
+    async Task<HealthReport> Run(CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        var instance = new InstanceInfo(Version, activity.StartedAt, settings.EndpointName, settings.TransportType, settings.StorageType?.ToString() ?? "");
+
+        var transport = CheckTransport();
+        var database = await CheckDatabase(cancellationToken).ConfigureAwait(false);
+        var serviceControl = CheckServiceControl(activity, settings.Health, settings.ServiceControl.Url, now);
+        var deliveries = await Guard(() => CheckDeliveries(now, cancellationToken), status => new DeliveriesCheck(status, "The deliveries couldn't be read from the database.", settings.Health.ConsecutiveFailuresWarning, [])).ConfigureAwait(false);
+        var errorQueue = await Guard(() => CheckErrorQueue(cancellationToken), status => new ErrorQueueCheck(status, "The error-queue entries couldn't be read from the database.", 0)).ConfigureAwait(false);
+        var secrets = CheckSecrets(now);
+
+        HealthStatus[] statuses = [transport.Status, database.Status, serviceControl.Status, deliveries.Status, errorQueue.Status, secrets.Status];
+        return new HealthReport(statuses.Min(), now, instance, transport, database, serviceControl, deliveries, errorQueue, secrets);
+    }
+
+    TransportCheck CheckTransport()
+    {
+        var started = lifetime.ApplicationStarted.IsCancellationRequested;
+        return new TransportCheck(
+            started ? HealthStatus.Healthy : HealthStatus.Unhealthy,
+            started ? null : "The endpoint isn't running.",
+            started,
+            settings.EndpointName,
+            activity.LastMessageReceivedAt);
+    }
+
+    async Task<DatabaseCheck> CheckDatabase(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var start = Stopwatch.GetTimestamp();
+            await using (var connection = storage.CreateConnection())
+            {
+                await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+                await using var command = connection.CreateCommand();
+                command.CommandText = "SELECT 1";
+                await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            var roundTrip = (int)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            var pending = await SchemaInstaller.Pending(storage, settings.Database.Schema, settings.Database.CommandTimeout, cancellationToken).ConfigureAwait(false);
+
+            return pending.Count == 0
+                ? new DatabaseCheck(HealthStatus.Healthy, null, true, roundTrip, pending)
+                : new DatabaseCheck(HealthStatus.Unhealthy, "Schema scripts are pending: run Hikyaku with --setup.", true, roundTrip, pending);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            LogCheckFailed(logger, "database", exception);
+            return new DatabaseCheck(HealthStatus.Unhealthy, "The database isn't reachable.", false, null, []);
+        }
+    }
+
+    internal static ServiceControlCheck CheckServiceControl(ProcessingActivity activity, HealthSettings health, Uri? url, DateTimeOffset now)
+    {
+        var lastEvents = activity.LastEvents;
+        DateTimeOffset? lastEventAt = lastEvents.Count == 0 ? null : lastEvents.Values.Max();
+        var warnAfter = health.NoEventsWarningAfter;
+
+        // Before the first event, the time without events counts from startup
+        var quietSince = lastEventAt ?? activity.StartedAt;
+        var quiet = now - quietSince >= warnAfter;
+
+        return new ServiceControlCheck(
+            quiet ? HealthStatus.Degraded : HealthStatus.Healthy,
+            quiet ? $"No event from ServiceControl since {quietSince:u}. Check that ServiceControl has EnableExternalIntegrationsPublishing set to true, and that Hikyaku subscribes on the same transport." : null,
+            url,
+            lastEventAt,
+            lastEvents,
+            warnAfter);
+    }
+
+    async Task<DeliveriesCheck> CheckDeliveries(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var connection = storage.CreateConnection();
+        await using var db = HikyakuDbContext.Create(storage.Engine, settings.Database.Schema, connection, commandTimeout: settings.Database.CommandTimeout);
+
+        var destinations = await db.Destinations.AsNoTracking().OrderBy(d => d.Name).Select(d => new { d.Id, d.Name, d.Enabled }).ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        var lastSuccess = await db.DeliveryLog.Where(d => d.Outcome == DeliveryOutcome.Delivered)
+            .GroupBy(d => d.DestinationId).Select(g => new { DestinationId = g.Key, At = g.Max(d => d.RecordedAt) })
+            .ToDictionaryAsync(x => x.DestinationId, x => x.At, cancellationToken).ConfigureAwait(false);
+        var lastFailure = await db.DeliveryLog.Where(d => Failures.Contains(d.Outcome))
+            .GroupBy(d => d.DestinationId).Select(g => new { DestinationId = g.Key, At = g.Max(d => d.RecordedAt) })
+            .ToDictionaryAsync(x => x.DestinationId, x => x.At, cancellationToken).ConfigureAwait(false);
+
+        var dayAgo = now.AddHours(-24);
+        var hourAgo = now.AddHours(-1);
+        var lastDay = await CountByOutcome(db.DeliveryLog.Where(d => d.RecordedAt >= dayAgo), cancellationToken).ConfigureAwait(false);
+        var lastHour = await CountByOutcome(db.DeliveryLog.Where(d => d.RecordedAt >= hourAgo), cancellationToken).ConfigureAwait(false);
+
+        var result = new List<DestinationDeliveries>(destinations.Count);
+        foreach (var destination in destinations)
+        {
+            var success = lastSuccess.TryGetValue(destination.Id, out var s) ? s : (DateTimeOffset?)null;
+            var failure = lastFailure.TryGetValue(destination.Id, out var f) ? f : (DateTimeOffset?)null;
+
+            var consecutive = 0;
+            if (failure > success || (failure is not null && success is null))
+            {
+                var since = success ?? DateTimeOffset.MinValue;
+                consecutive = await db.DeliveryLog.CountAsync(d => d.DestinationId == destination.Id && Failures.Contains(d.Outcome) && d.RecordedAt > since, cancellationToken).ConfigureAwait(false);
+            }
+
+            result.Add(new DestinationDeliveries(
+                destination.Id,
+                destination.Name,
+                destination.Enabled,
+                success,
+                failure,
+                consecutive,
+                lastHour.GetValueOrDefault(destination.Id) ?? new Dictionary<DeliveryOutcome, int>(),
+                lastDay.GetValueOrDefault(destination.Id) ?? new Dictionary<DeliveryOutcome, int>()));
+        }
+
+        var warning = settings.Health.ConsecutiveFailuresWarning;
+        var failing = result.Where(d => d.ConsecutiveFailures >= warning).Select(d => d.Name).ToList();
+
+        return new DeliveriesCheck(
+            failing.Count == 0 ? HealthStatus.Healthy : HealthStatus.Degraded,
+            failing.Count == 0 ? null : $"{warning} or more deliveries in a row failed to: {string.Join(", ", failing)}.",
+            warning,
+            result);
+    }
+
+    static async Task<Dictionary<Guid, Dictionary<DeliveryOutcome, int>>> CountByOutcome(IQueryable<DeliveryLogEntry> deliveries, CancellationToken cancellationToken)
+    {
+        var counts = await deliveries
+            .GroupBy(d => new { d.DestinationId, d.Outcome })
+            .Select(g => new { g.Key.DestinationId, g.Key.Outcome, Count = g.Count() })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        return counts.GroupBy(c => c.DestinationId).ToDictionary(g => g.Key, g => g.ToDictionary(c => c.Outcome, c => c.Count));
+    }
+
+    async Task<ErrorQueueCheck> CheckErrorQueue(CancellationToken cancellationToken)
+    {
+        await using var connection = storage.CreateConnection();
+        await using var db = HikyakuDbContext.Create(storage.Engine, settings.Database.Schema, connection, commandTimeout: settings.Database.CommandTimeout);
+
+        var unacknowledged = await db.ErrorQueueEntries.CountAsync(e => e.AcknowledgedAt == null, cancellationToken).ConfigureAwait(false);
+        return unacknowledged == 0
+            ? new ErrorQueueCheck(HealthStatus.Healthy, null, 0)
+            : new ErrorQueueCheck(HealthStatus.Degraded, $"{unacknowledged} messages in {settings.ErrorQueue} aren't acknowledged yet.", unacknowledged);
+    }
+
+    SecretsCheck CheckSecrets(DateTimeOffset now)
+    {
+        try
+        {
+            // Encrypting and decrypting a value proves the key ring can be read, as every delivery needs it to
+            var protector = dataProtection.CreateProtector("Hikyaku.Health");
+            if (protector.Unprotect(protector.Protect("health")) != "health")
+            {
+                return new SecretsCheck(HealthStatus.Unhealthy, "The key ring doesn't decrypt what it encrypts.", null);
+            }
+
+            var active = keyManager.GetAllKeys()
+                .Where(key => !key.IsRevoked && key.ActivationDate <= now && key.ExpirationDate > now)
+                .OrderByDescending(key => key.ActivationDate)
+                .FirstOrDefault();
+
+            return new SecretsCheck(HealthStatus.Healthy, null, active?.ExpirationDate);
+        }
+        catch (Exception exception) when (exception is CryptographicException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            LogCheckFailed(logger, "secrets", exception);
+            return new SecretsCheck(HealthStatus.Unhealthy, "The Data Protection key ring can't be read, so no delivery can decrypt its destination.", null);
+        }
+    }
+
+    async Task<T> Guard<T>(Func<Task<T>> check, Func<HealthStatus, T> failed)
+    {
+        try
+        {
+            return await check().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            LogCheckFailed(logger, typeof(T).Name, exception);
+            return failed(HealthStatus.Unhealthy);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The {Check} health check failed")]
+    static partial void LogCheckFailed(ILogger logger, string check, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Checking Hikyaku's health failed; trying again later")]
+    static partial void LogFailed(ILogger logger, Exception exception);
+}
