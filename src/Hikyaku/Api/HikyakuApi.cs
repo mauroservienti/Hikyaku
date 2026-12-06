@@ -9,9 +9,14 @@ namespace Hikyaku.Api;
 /// <summary>The configuration API under <c>/api</c>, see docs/design.md section 7.</summary>
 static class HikyakuApi
 {
-    public static void AddHikyakuApi(this IServiceCollection services, HikyakuSettings settings)
+    public static void AddHikyakuApi(this IServiceCollection services, HikyakuSettings settings, IdentityProvider? identityProvider)
     {
-        services.AddApiAuthentication(settings);
+        services.AddApiAuthentication(settings, identityProvider);
+        if (identityProvider is not null)
+        {
+            services.AddSingleton(identityProvider);
+        }
+
         services.AddProblemDetails();
         services.AddScoped<ApiDatabase>();
         services.AddScoped<AuditTrail>();
@@ -27,5 +32,6 @@ static class HikyakuApi
         api.MapDestinations();
         api.MapRules();
         api.MapAuditLog();
+        api.MapAuthConfiguration();
     }
 }

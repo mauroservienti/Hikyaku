@@ -16,6 +16,7 @@ public class HostTests
             builder.UseSetting("Hikyaku:ConnectionString", Path.Combine(Path.GetTempPath(), "hikyaku-host-tests"));
             builder.UseSetting("Hikyaku:StorageType", "PostgreSQL");
             builder.UseSetting("Hikyaku:Database:ConnectionString", "Host=localhost");
+            builder.UseSetting("Hikyaku:Authentication:Enabled", "false");
         });
         using var client = factory.CreateClient();
 

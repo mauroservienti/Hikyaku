@@ -8,7 +8,7 @@ namespace Hikyaku.Configuration;
 /// <summary>
 /// Settings bound from the <c>Hikyaku</c> configuration section, see docs/design.md sections 4.2 and 4.7.
 /// </summary>
-public sealed class HikyakuSettings
+public sealed class HikyakuSettings : IValidatableObject
 {
     public const string SectionName = "Hikyaku";
 
@@ -46,12 +46,44 @@ public sealed class HikyakuSettings
     /// <summary>When set, payloads link to ServicePulse 2.x, see docs/design.md section 6.4.</summary>
     public Uri? ServicePulseUrl { get; set; }
 
+    public ServiceControlSettings ServiceControl { get; set; } = new();
+
     public DataProtectionSettings DataProtection { get; set; } = new();
 
+    [ValidateObjectMembers]
     public AuthenticationSettings Authentication { get; set; } = new();
 
     [ValidateObjectMembers]
     public AuditLogSettings AuditLog { get; set; } = new();
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (!Authentication.Enabled || Authentication.Source != AuthenticationSource.ServiceControl)
+        {
+            yield break;
+        }
+
+        var url = ServiceControl.Url;
+        if (url is null)
+        {
+            yield return new ValidationResult("ServiceControl:Url is required to read the identity provider from ServiceControl. Set Authentication:Source to Explicit to configure it in Hikyaku instead.", ["ServiceControl.Url"]);
+        }
+        else if (!url.IsAbsoluteUri)
+        {
+            yield return new ValidationResult("ServiceControl:Url must be an absolute URL.", ["ServiceControl.Url"]);
+        }
+        else if (url.Scheme != Uri.UriSchemeHttps && Authentication.RequireHttpsMetadata)
+        {
+            yield return new ValidationResult("ServiceControl:Url must use HTTPS, since the identity provider is read from it. Set Authentication:RequireHttpsMetadata to false for development.", ["ServiceControl.Url"]);
+        }
+    }
+}
+
+/// <summary>The primary ServiceControl instance, see docs/design.md section 5.2.</summary>
+public sealed class ServiceControlSettings
+{
+    /// <summary>Its base URL, e.g. <c>https://servicecontrol.example.com:33333</c>.</summary>
+    public Uri? Url { get; set; }
 }
 
 /// <summary>See docs/design.md section 5.7.</summary>
@@ -69,13 +101,130 @@ public sealed class AuditLogSettings
 }
 
 /// <summary>Who may call the configuration API, see docs/design.md section 5.2.</summary>
-public sealed class AuthenticationSettings
+public sealed class AuthenticationSettings : IValidatableObject
 {
-    /// <summary>
-    /// When false, every request is an anonymous admin. For development only. OIDC comes in milestone 4; until then
-    /// the API refuses every request unless this is false.
-    /// </summary>
+    /// <summary>When false, every request is an anonymous admin. For development only.</summary>
     public bool Enabled { get; set; } = true;
+
+    /// <summary>Where the identity provider settings come from.</summary>
+    public AuthenticationSource Source { get; set; } = AuthenticationSource.ServiceControl;
+
+    /// <summary>
+    /// The OIDC issuer that signs access tokens. Required when <see cref="Source"/> is <c>Explicit</c>; otherwise it
+    /// pins the value read from ServiceControl, which is recommended in production.
+    /// </summary>
+    public Uri? Authority { get; set; }
+
+    /// <summary>
+    /// The audience access tokens must be issued for. Required when <see cref="Source"/> is <c>Explicit</c>; otherwise
+    /// it overrides the value read from ServiceControl.
+    /// </summary>
+    public string? Audience { get; set; }
+
+    /// <summary>Refuses an authority without HTTPS. Turn off for development only.</summary>
+    public bool RequireHttpsMetadata { get; set; } = true;
+
+    /// <summary>How the UI signs users in. With ServiceControl as the source, each value overrides ServicePulse's.</summary>
+    [ValidateObjectMembers]
+    public SpaSettings Spa { get; set; } = new();
+
+    /// <summary>
+    /// Reads the user's roles from the token. When false, the default as in ServiceControl, every signed-in user is
+    /// an admin.
+    /// </summary>
+    public bool RoleBasedAuthorizationEnabled { get; set; }
+
+    /// <summary>
+    /// The token claim with the user's roles: a claim name, or a dotted path into a JSON object claim such as
+    /// <c>realm_access.roles</c>. ServiceControl's default.
+    /// </summary>
+    [Required]
+    public string RolesClaim { get; set; } = "roles";
+
+    /// <summary>The token claim with the user's stable ID, recorded in the audit log. ServiceControl's default.</summary>
+    [Required]
+    public string SubjectIdClaim { get; set; } = "sub";
+
+    /// <summary>The token claim with the user's display name, recorded in the audit log. ServiceControl's default.</summary>
+    [Required]
+    public string SubjectNameClaim { get; set; } = "preferred_username";
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (!Enabled && RoleBasedAuthorizationEnabled)
+        {
+            // As in ServiceControl: roles can't be read without a token
+            yield return new ValidationResult("RoleBasedAuthorizationEnabled requires authentication to be enabled.", [nameof(RoleBasedAuthorizationEnabled)]);
+        }
+
+        if (!Enabled)
+        {
+            yield break;
+        }
+
+        // Required in the explicit mode; with ServiceControl as the source it pins the discovered value
+        if (Authority is null)
+        {
+            if (Source == AuthenticationSource.Explicit)
+            {
+                yield return new ValidationResult("The Authority is required when the authentication source is Explicit.", [nameof(Authority)]);
+            }
+        }
+        else if (!Authority.IsAbsoluteUri)
+        {
+            yield return new ValidationResult("The Authority must be an absolute URL.", [nameof(Authority)]);
+        }
+        else if (Authority.Scheme != Uri.UriSchemeHttps && RequireHttpsMetadata)
+        {
+            yield return new ValidationResult("The Authority must use HTTPS. Set RequireHttpsMetadata to false for development.", [nameof(Authority)]);
+        }
+
+        if (Source == AuthenticationSource.Explicit && string.IsNullOrWhiteSpace(Audience))
+        {
+            yield return new ValidationResult("The Audience is required when the authentication source is Explicit.", [nameof(Audience)]);
+        }
+    }
+}
+
+/// <summary>The sign-in settings the UI reads from <c>GET /api/auth/configuration</c>, see docs/design.md section 5.2.</summary>
+public sealed class SpaSettings : IValidatableObject
+{
+    /// <summary>The UI's OIDC client ID. With ServiceControl as the source, ServicePulse's by default.</summary>
+    public string? ClientId { get; set; }
+
+    /// <summary>Where the UI signs in, when it differs from <see cref="AuthenticationSettings.Authority"/>.</summary>
+    public Uri? Authority { get; set; }
+
+    /// <summary>The API scopes the UI requests: a JSON array such as <c>["api://hikyaku/api.access"]</c>.</summary>
+    public string? ApiScopes { get; set; }
+
+    /// <summary>
+    /// Whether the UI requests <c>offline_access</c>, for refresh tokens. Unset means yes, or ServiceControl's choice
+    /// when ServiceControl is the source.
+    /// </summary>
+    public bool? OfflineAccessScopeEnabled { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (Authority is not null && !Authority.IsAbsoluteUri)
+        {
+            yield return new ValidationResult("Spa:Authority must be an absolute URL.", [nameof(Authority)]);
+        }
+
+        if (ApiScopes is not null && SignInScopes.ParseApiScopes(ApiScopes) is null)
+        {
+            yield return new ValidationResult("Spa:ApiScopes must be a JSON array of scopes, e.g. [\"api://hikyaku/api.access\"].", [nameof(ApiScopes)]);
+        }
+    }
+}
+
+public enum AuthenticationSource
+{
+    /// <summary>Use the identity provider settings ServiceControl publishes.</summary>
+    ServiceControl,
+
+    /// <summary>Use Hikyaku's own settings.</summary>
+    Explicit,
 }
 
 /// <summary>Where the key ring that encrypts destination secrets is kept, see docs/design.md section 5.4.</summary>

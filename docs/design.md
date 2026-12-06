@@ -520,9 +520,11 @@ Hikyaku supports two modes:
 - Tokens are issued for the ServiceControl API audience. One sign-in works for both tools, and the same IdP users and roles apply.
 - Safety rules for discovery:
   - The ServiceControl URL must be HTTPS. Plain HTTP is allowed only when `Authentication.RequireHttpsMetadata=false`, which logs a warning.
-  - Discovery runs **once at startup**. Nothing changes at runtime. If the fetch fails, startup fails: Hikyaku never falls back to running without auth.
+  - Discovery runs **once at startup**. Nothing changes at runtime. If the fetch fails, startup fails: Hikyaku never falls back to running without auth. `--setup` skips it, since it serves no requests.
   - If ServiceControl reports `enabled: false`, Hikyaku refuses to start unless `Authentication.Enabled=false` is set explicitly in Hikyaku (development).
   - Any discovered value can be overridden or pinned in Hikyaku's own settings. Pinning `Authority` is recommended in production, so a tampered or misconfigured discovery endpoint can't change which issuer is trusted.
+  - The `authority` ServiceControl returns is where ServicePulse signs in: `Authentication.ServicePulse.Authority` when set, otherwise ServiceControl's own authority. If the two differ, e.g. an Entra ID `/v2.0` sign-in authority in front of a v1 API, pin `Authority` to the issuer of the access tokens.
+  - `GET /api/auth/configuration` passes on ServicePulse's `client_id`, `api_scopes` and `scopes`. Any `Authentication.Spa.*` setting replaces the value from ServiceControl, and `scopes` is then composed the same way ServiceControl does: the API scopes, `openid profile email`, and `offline_access` unless `Spa.OfflineAccessScopeEnabled=false`.
 
 **Trade-off of mode A.** A token obtained in Hikyaku is valid against ServiceControl, and the reverse. In practice it's the same people with the same roles, but the scope of a stolen token is wider. Mode B avoids this.
 
@@ -570,7 +572,7 @@ Hikyaku uses ServiceControl's three role names ([docs](https://docs.particular.n
 
 - With `RoleBasedAuthorizationEnabled=false` (the default, as in ServiceControl), every authenticated user is `admin`. A startup warning recommends enabling it.
 - The roles claim can be a flat name or a dotted path (`realm_access.roles`), and can be a string or an array, as in ServiceControl.
-- Requests without the subject ID and name claims are rejected when RBAC is on, because the audit log needs both.
+- Requests without the subject ID and name claims (`SubjectIdClaim`, default `sub`, and `SubjectNameClaim`, default `preferred_username`, as in ServiceControl) are rejected, because the audit log needs both. This applies with RBAC off too, since every change is audited.
 - **Editing can redirect notifications.** Replacing a destination's URL is an edit, so a writer can send notifications somewhere else. Every such change is in the audit log (5.7), and the Zapier preset still locks the host (5.5). If that's too permissive, changing a URL could be restricted to `admin`; v1 keeps the simple split.
 
 ### 5.4 Secrets at rest

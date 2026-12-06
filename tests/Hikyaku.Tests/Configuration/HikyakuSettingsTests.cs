@@ -13,6 +13,7 @@ public class HikyakuSettingsTests
         ["Hikyaku:TransportType"] = "LearningTransport",
         ["Hikyaku:StorageType"] = "PostgreSQL",
         ["Hikyaku:Database:ConnectionString"] = "Host=db",
+        ["Hikyaku:ServiceControl:Url"] = "https://servicecontrol.example.com",
     };
 
     [Test]
@@ -32,6 +33,12 @@ public class HikyakuSettingsTests
             Assert.That(settings.Database.CommandTimeout, Is.EqualTo(30));
             Assert.That(settings.Outbox.DeduplicationWindow, Is.EqualTo(TimeSpan.FromDays(7)));
             Assert.That(settings.Authentication.Enabled, Is.True);
+            Assert.That(settings.Authentication.Source, Is.EqualTo(AuthenticationSource.ServiceControl));
+            Assert.That(settings.Authentication.RequireHttpsMetadata, Is.True);
+            Assert.That(settings.Authentication.RoleBasedAuthorizationEnabled, Is.False);
+            Assert.That(settings.Authentication.RolesClaim, Is.EqualTo("roles"));
+            Assert.That(settings.Authentication.SubjectIdClaim, Is.EqualTo("sub"));
+            Assert.That(settings.Authentication.SubjectNameClaim, Is.EqualTo("preferred_username"));
             Assert.That(settings.AuditLog.Retention, Is.EqualTo(TimeSpan.FromDays(365)));
             Assert.That(settings.AuditLog.CleanupEnabled, Is.True);
         }
@@ -76,6 +83,99 @@ public class HikyakuSettingsTests
         var exception = Assert.Throws<OptionsValidationException>(() => Load(values));
 
         Assert.That(exception.Message, Does.Contain("intranet"));
+    }
+
+    [TestCase(null, "api://hikyaku", "false", "Authority")]
+    [TestCase("https://idp.example.com", null, "true", "Audience")]
+    [TestCase("http://idp.example.com", "api://hikyaku", "true", "HTTPS")]
+    public void Validates_the_explicit_identity_provider(string? authority, string? audience, string requireHttpsMetadata, string error)
+    {
+        var values = new Dictionary<string, string?>(Minimal)
+        {
+            ["Hikyaku:Authentication:Source"] = "Explicit",
+            ["Hikyaku:Authentication:Authority"] = authority,
+            ["Hikyaku:Authentication:Audience"] = audience,
+            ["Hikyaku:Authentication:RequireHttpsMetadata"] = requireHttpsMetadata,
+        };
+
+        var exception = Assert.Throws<OptionsValidationException>(() => Load(values));
+
+        Assert.That(exception.Message, Does.Contain(error));
+    }
+
+    [Test]
+    public void Allows_an_HTTP_authority_when_HTTPS_metadata_is_not_required()
+    {
+        var values = new Dictionary<string, string?>(Minimal)
+        {
+            ["Hikyaku:Authentication:Source"] = "Explicit",
+            ["Hikyaku:Authentication:Authority"] = "http://localhost:8080/realms/hikyaku",
+            ["Hikyaku:Authentication:Audience"] = "hikyaku",
+            ["Hikyaku:Authentication:RequireHttpsMetadata"] = "false",
+        };
+
+        Assert.That(Load(values).Authentication.Authority, Is.EqualTo(new Uri("http://localhost:8080/realms/hikyaku")));
+    }
+
+    [TestCase(null, "true", "is required")]
+    [TestCase("http://servicecontrol.example.com", "true", "HTTPS")]
+    public void Validates_the_ServiceControl_URL_when_the_identity_provider_comes_from_it(string? url, string requireHttpsMetadata, string error)
+    {
+        var values = new Dictionary<string, string?>(Minimal)
+        {
+            ["Hikyaku:ServiceControl:Url"] = url,
+            ["Hikyaku:Authentication:RequireHttpsMetadata"] = requireHttpsMetadata,
+        };
+
+        var exception = Assert.Throws<OptionsValidationException>(() => Load(values));
+
+        Assert.That(exception.Message, Does.Contain("ServiceControl:Url").And.Contain(error));
+    }
+
+    [Test]
+    public void Refuses_API_scopes_that_are_not_a_JSON_array()
+    {
+        var values = new Dictionary<string, string?>(Minimal) { ["Hikyaku:Authentication:Spa:ApiScopes"] = """["api://hikyaku/api.access",""" };
+
+        var exception = Assert.Throws<OptionsValidationException>(() => Load(values));
+
+        Assert.That(exception.Message, Does.Contain("Spa:ApiScopes"));
+    }
+
+    [Test]
+    public void Refuses_a_pinned_authority_without_HTTPS()
+    {
+        var values = new Dictionary<string, string?>(Minimal) { ["Hikyaku:Authentication:Authority"] = "http://idp.example.com" };
+
+        var exception = Assert.Throws<OptionsValidationException>(() => Load(values));
+
+        Assert.That(exception.Message, Does.Contain("Authority must use HTTPS"));
+    }
+
+    [Test]
+    public void Refuses_role_based_authorization_without_authentication()
+    {
+        var values = new Dictionary<string, string?>(Minimal)
+        {
+            ["Hikyaku:Authentication:Enabled"] = "false",
+            ["Hikyaku:Authentication:RoleBasedAuthorizationEnabled"] = "true",
+        };
+
+        var exception = Assert.Throws<OptionsValidationException>(() => Load(values));
+
+        Assert.That(exception.Message, Does.Contain("RoleBasedAuthorizationEnabled"));
+    }
+
+    [Test]
+    public void Needs_no_identity_provider_while_authentication_is_disabled()
+    {
+        var values = new Dictionary<string, string?>(Minimal)
+        {
+            ["Hikyaku:Authentication:Enabled"] = "false",
+            ["Hikyaku:Authentication:Source"] = "Explicit",
+        };
+
+        Assert.DoesNotThrow(() => Load(values));
     }
 
     static HikyakuSettings Load(Dictionary<string, string?> values) =>

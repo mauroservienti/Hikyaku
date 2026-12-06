@@ -29,7 +29,7 @@ Requirements: the .NET 10 SDK and Docker.
    dotnet run --project src/Hikyaku -- --setup-and-run
    ```
 
-   `HIKYAKU_AUTHENTICATION_ENABLED=false` opens the configuration API under `/api` to anyone, for development. Sign-in comes with OIDC support; until then, the API refuses every request when authentication is enabled, which is the default.
+   `HIKYAKU_AUTHENTICATION_ENABLED=false` opens the configuration API under `/api` to anyone, for development. With authentication enabled, the default, Hikyaku reads the identity provider from ServiceControl at startup: set `HIKYAKU_SERVICECONTROL_URL` to the primary instance, and the API accepts the same access tokens as ServiceControl. To use another identity provider, set `HIKYAKU_AUTHENTICATION_SOURCE=Explicit`, `HIKYAKU_AUTHENTICATION_AUTHORITY` and `HIKYAKU_AUTHENTICATION_AUDIENCE`. Every signed-in user is an admin unless `HIKYAKU_AUTHENTICATION_ROLEBASEDAUTHORIZATIONENABLED=true`, which reads ServiceControl's `reader`, `writer` and `admin` roles from the `HIKYAKU_AUTHENTICATION_ROLESCLAIM` claim (`roles` by default).
 
    To use SQL Server instead, start it, create the database once, and use the `Hikyaku (Learning + SQL Server)` launch profile, or set `HIKYAKU_STORAGETYPE=SQLServer` and its connection string:
 
