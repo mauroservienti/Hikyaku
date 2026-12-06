@@ -26,6 +26,14 @@ var builder = WebApplication.CreateBuilder(remainingArgs);
 builder.Configuration.AddHikyakuEnvironmentVariables();
 var settings = builder.AddHikyakuSettings();
 
+if (mode == HostingMode.Unsubscribe)
+{
+    using var loggerFactory = LoggerFactory.Create(logging => logging
+        .AddConfiguration(builder.Configuration.GetSection("Logging"))
+        .AddConsole());
+    return await Decommissioning.Unsubscribe(settings, loggerFactory);
+}
+
 var storage = new StorageConnectionFactory(settings.StorageType!.Value, settings.Database.ConnectionString);
 builder.Services.AddSingleton(storage);
 builder.Services.AddSingleton(TimeProvider.System);
@@ -122,5 +130,6 @@ app.MapHikyakuApi();
 app.MapSpaFallback();
 
 await app.RunAsync();
+return 0;
 
 public partial class Program;

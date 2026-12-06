@@ -45,6 +45,26 @@ public sealed class TestDatabases
         return $"{ConnectionString(DatabaseEngine.SQLServer)};Queue Schema={schema}";
     }
 
+    /// <summary>The topics the endpoint subscribes to, in the SQL Server transport's subscription table.</summary>
+    public static async Task<IReadOnlyList<string>> SubscribedTopics(string transportConnectionString, string endpoint)
+    {
+        var schema = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = transportConnectionString }["Queue Schema"];
+        await using var connection = new SqlConnection(ConnectionString(DatabaseEngine.SQLServer));
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT Topic FROM [{schema}].[SubscriptionRouting] WHERE Endpoint = @endpoint";
+        command.Parameters.AddWithValue("@endpoint", endpoint);
+
+        var topics = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            topics.Add(reader.GetString(0));
+        }
+
+        return topics;
+    }
+
     public static string NewSchema() => $"acceptance_{Guid.NewGuid():N}"[..24];
 
     [OneTimeSetUp]

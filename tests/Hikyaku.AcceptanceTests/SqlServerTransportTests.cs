@@ -60,4 +60,21 @@ public class SqlServerTransportTests(DatabaseEngine engine)
             Assert.That(await scenario.ErrorQueueEntries(), Has.Count.EqualTo(1));
         }
     }
+
+    [Test]
+    public async Task Unsubscribes_from_ServiceControls_events()
+    {
+        scenario = await AcceptanceScenario.Start(engine, transport: TestTransport.SQLServer);
+        var subscribed = await TestDatabases.SubscribedTopics(scenario.ConnectionString, "Hikyaku");
+
+        var (exitCode, output) = await scenario.Unsubscribe();
+        var unsubscribed = await TestDatabases.SubscribedTopics(scenario.ConnectionString, "Hikyaku");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exitCode, Is.EqualTo(0), output);
+            Assert.That(subscribed, Has.Some.Contains("MessageFailed"), "subscribed at startup");
+            Assert.That(unsubscribed, Is.Empty, output);
+        }
+    }
 }

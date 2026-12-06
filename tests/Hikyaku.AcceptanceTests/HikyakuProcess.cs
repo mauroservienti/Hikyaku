@@ -17,8 +17,14 @@ sealed class HikyakuProcess : IAsyncDisposable
         .Single(attribute => attribute.Key == "HikyakuPath").Value!;
 
     const string ListeningMessage = "Now listening on: ";
+    const string UnsubscribeCommand = "--unsubscribe";
+
+    /// <summary>Runs <c>--unsubscribe</c> to the end, and returns its exit code.</summary>
+    public static Task<(int ExitCode, string Output)> Unsubscribe(IReadOnlyDictionary<string, string> environment) =>
+        Run(environment, UnsubscribeCommand);
 
     readonly Process process;
+    bool disposed;
     readonly ConcurrentQueue<string> output = new();
     readonly TaskCompletionSource<Uri> listening = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -35,6 +41,8 @@ sealed class HikyakuProcess : IAsyncDisposable
         await using var hikyaku = await Start(environment, command, waitUntilHealthy: false);
         using var timeout = new CancellationTokenSource(StartTimeout);
         await hikyaku.process.WaitForExitAsync(timeout.Token);
+        // The output is read asynchronously, and complete once the process has exited and the streams are closed
+        await hikyaku.process.WaitForExitAsync(CancellationToken.None);
         return (hikyaku.process.ExitCode, hikyaku.Output);
     }
 
@@ -155,6 +163,13 @@ sealed class HikyakuProcess : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        // A scenario stops Hikyaku early to run another command, then disposes it again at the end
+        if (disposed)
+        {
+            return;
+        }
+
+        disposed = true;
         if (!process.HasExited)
         {
             process.Kill(entireProcessTree: true);

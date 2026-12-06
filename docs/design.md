@@ -459,7 +459,7 @@ The API's configuration writes (destinations, rules, audit log) don't involve me
 
 ### 4.6 Decommissioning
 
-`hikyaku --unsubscribe` unsubscribes from every contract event and exits. On native publish/subscribe transports, this removes the subscriptions and bindings, so events stop piling up in a queue nobody reads.
+`hikyaku --unsubscribe` unsubscribes from every contract event and exits. On native publish/subscribe transports, this removes the subscriptions and bindings, so events stop piling up in a queue nobody reads. Run it with the same settings as a normal run. It uses the transport's subscription manager directly, because a send-only endpoint can't unsubscribe and a receiving one would process the queue. It never touches the database, and leaves the messages already in the queue: delete the queue, the error queue and the database afterwards.
 
 ### 4.7 Storage
 

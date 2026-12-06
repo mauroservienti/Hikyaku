@@ -39,6 +39,7 @@ sealed class AcceptanceScenario : IAsyncDisposable
     HttpClient? api;
     IHost? serviceControl;
     string? connectionString;
+    Dictionary<string, string> environment = [];
 
     AcceptanceScenario(DatabaseEngine engine, TestTransport transport)
     {
@@ -117,6 +118,7 @@ sealed class AcceptanceScenario : IAsyncDisposable
             environment["HIKYAKU_OUTBOUND_ALLOWEDNETWORKS_0"] = "127.0.0.1/32";
         }
 
+        this.environment = environment;
         Hikyaku = await HikyakuProcess.Start(environment);
         api = new HttpClient { BaseAddress = Hikyaku.Url };
     }
@@ -167,6 +169,16 @@ sealed class AcceptanceScenario : IAsyncDisposable
 
         using var json = JsonDocument.Parse(content);
         return json.RootElement.Clone();
+    }
+
+    /// <summary>The transport connection string Hikyaku uses.</summary>
+    public string ConnectionString => connectionString!;
+
+    /// <summary>Stops Hikyaku, then runs it with <c>--unsubscribe</c> and the same settings.</summary>
+    public async Task<(int ExitCode, string Output)> Unsubscribe()
+    {
+        await Hikyaku.DisposeAsync();
+        return await HikyakuProcess.Unsubscribe(environment);
     }
 
     /// <summary>Publishes the events as ServiceControl does: JSON, from its endpoint, on the shared transport.</summary>

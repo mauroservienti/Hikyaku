@@ -29,6 +29,23 @@ static class TestBroker
             $"username={UserName};password={Password};ManagementApiUrl=http://{container.Hostname}:{container.GetMappedPublicPort(ManagementPort)}";
     }
 
+    /// <summary>The bindings in the connection string's virtual host, as "source -> destination".</summary>
+    public static async Task<IReadOnlyList<string>> Bindings(string connectionString)
+    {
+        var virtualHost = connectionString.Split(';').Select(part => part.Split('=', 2)).Single(pair => pair[0] == "virtualHost")[1];
+        var container = await Container.Value;
+        var result = await container.ExecAsync(["rabbitmqctl", "list_bindings", "-q", "-p", virtualHost, "source_name", "destination_name"]);
+        if (result.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"Listing the bindings failed: {result.Stderr}");
+        }
+
+        return [.. result.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => line.Split('\t'))
+            .Where(parts => parts.Length == 2 && parts[0].Length > 0)
+            .Select(parts => $"{parts[0]} -> {parts[1]}")];
+    }
+
     public static async Task Stop()
     {
         if (Container.IsValueCreated)

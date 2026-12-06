@@ -84,4 +84,21 @@ public class RabbitMQTests(DatabaseEngine engine)
             Assert.That(queues, Is.SupersetOf(new[] { "Hikyaku", "hikyaku.error" }), output);
         }
     }
+
+    [Test]
+    public async Task Unsubscribes_from_ServiceControls_events()
+    {
+        scenario = await AcceptanceScenario.Start(engine, transport: TestTransport.RabbitMQ);
+        var subscribed = await TestBroker.Bindings(scenario.ConnectionString);
+
+        var (exitCode, output) = await scenario.Unsubscribe();
+        var unsubscribed = await TestBroker.Bindings(scenario.ConnectionString);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exitCode, Is.EqualTo(0), output);
+            Assert.That(subscribed, Has.Some.StartsWith("ServiceControl.Contracts:MessageFailed -> "), "subscribed at startup");
+            Assert.That(unsubscribed, Has.None.Matches<string>(binding => binding!.StartsWith("ServiceControl.Contracts", StringComparison.Ordinal) && binding.EndsWith(" -> Hikyaku", StringComparison.Ordinal)), output);
+        }
+    }
 }
