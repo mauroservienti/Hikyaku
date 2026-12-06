@@ -98,6 +98,9 @@ public class RetentionCleanupTests(DatabaseEngine engine)
     [Test]
     public async Task Keeps_the_audit_log_when_its_cleanup_is_disabled()
     {
+        // The host's own hosted cleanup would otherwise delete the entry first
+        await host.DisposeAsync();
+        host = await ApiHost.Start(engine, settings: new Dictionary<string, string?> { ["Hikyaku:AuditLog:CleanupEnabled"] = "false" });
         await Seed(db =>
         {
             db.AuditLog.Add(AuditEntry("old", Now.AddDays(-3000)));
