@@ -287,6 +287,59 @@ section button + button {
   margin: 0;
 }
 
+.results {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+}
+
+.results-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.results-controls label {
+  margin: 0;
+  font-weight: 400;
+}
+
+.results-controls button,
+.results-controls select {
+  padding: 0.15rem 0.5rem;
+  font-size: 0.85rem;
+}
+
+td time {
+  white-space: nowrap;
+}
+
+/* Rows that arrived with a refresh */
+tr.fresh td {
+  animation: arrive 3s ease-out;
+}
+
+@keyframes arrive {
+  from {
+    background: color-mix(in srgb, var(--color-link) 22%, transparent);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  tr.fresh td {
+    animation: none;
+    background: color-mix(in srgb, var(--color-link) 12%, transparent);
+  }
+}
+
 .outcome-Delivered {
   color: var(--color-healthy);
 }

@@ -753,6 +753,7 @@ Orchestrator probes, anonymous and minimal: `GET /health` (liveness) and `GET /h
   - **Rules.**
   - **Deliveries:** filterable log.
   - **Audit log:** admin only.
+- **Log pages** (Deliveries, Audit log) work like ServicePulse's message list: the filters are in the URL, so a link reproduces the view, and every change runs the query. The time range offers quick ranges (last 15 minutes to last 7 days, today, yesterday), no time filter, or a custom range; relative ranges slide on each query. Deliveries default to the last 24 hours, the audit log to everything. Timestamps show the time alone today, "yesterday" or the weekday in the past week, and how long ago; the full time in local time and UTC is on hover, and a switch, remembered per browser, shows every time in UTC. Auto-refresh (off by default, remembered per browser) highlights the rows that arrived.
 - The UI hides actions the user's role can't perform. The API enforces the same rules independently.
 - **Light and dark themes:** the UI follows the operating system's setting (`prefers-color-scheme`). All colours are CSS variables in `src/ui/src/styles.css`, and each theme keeps text at 4.5:1 contrast or more (WCAG AA). There's no in-app toggle.
 

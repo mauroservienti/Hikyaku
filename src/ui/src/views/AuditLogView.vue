@@ -1,14 +1,24 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { onMounted } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useApi } from '../api/inject'
-import { formatTime, query, usePagedLog, type AuditLogEntry } from '../api/logs'
+import { query, usePagedLog, type AuditLogEntry } from '../api/logs'
+import LogResults from '../components/LogResults.vue'
+import LogTimestamp from '../components/LogTimestamp.vue'
+import TimeRangeField from '../components/TimeRangeField.vue'
+import { useRouteQuery } from '../routeQuery'
+import { resolveRange } from '../time'
 
 const api = useApi()
-const route = useRoute()
-const entityId = ref(typeof route.query.entityId === 'string' ? route.query.entityId : '')
+// Changes are rare, so the audit log shows all of them unless a range is picked
+const filters = useRouteQuery({ entityId: '', range: 'all', from: '', to: '' })
 
-const log = usePagedLog<AuditLogEntry>(api, (before) => '/api/audit-log' + query({ entityId: entityId.value.trim(), before }))
+const log = usePagedLog<AuditLogEntry>(api, (before) => {
+  const { entityId, range, from, to } = filters.values.value
+  return '/api/audit-log' + query({ entityId: entityId.trim(), ...resolveRange(range, new Date(), { from, to }), before })
+})
+
+filters.onChange(() => log.reload())
 
 /** Where the changed entity is shown, if it has a page. */
 function link(entry: AuditLogEntry): string | undefined {
@@ -24,10 +34,14 @@ onMounted(() => log.reload())
 <template>
   <h1>Audit log</h1>
   <p class="muted">Every change to destinations and rules, and every acknowledged error-queue entry. Secret values are never recorded.</p>
-  <form class="toolbar" @submit.prevent="log.reload()">
-    <label>Destination or rule ID <input v-model="entityId" size="38" /></label>
-    <button type="submit">Apply</button>
+  <form class="toolbar" @submit.prevent>
+    <label>
+      Destination or rule ID
+      <input :value="filters.values.value.entityId" size="38" @change="filters.set({ entityId: ($event.target as HTMLInputElement).value.trim() })" />
+    </label>
+    <TimeRangeField v-bind="filters.values.value" @change="filters.set($event)" />
   </form>
+  <LogResults :count="log.entries.value.length" :more="log.next.value !== null" :loading="log.loading.value" :refresh="log.refresh" />
 
   <p v-if="log.error.value" class="error">{{ log.error.value }}</p>
   <p v-else-if="!log.loading.value && log.entries.value.length === 0" class="muted">No changes recorded.</p>
@@ -41,8 +55,8 @@ onMounted(() => log.reload())
       </tr>
     </thead>
     <tbody>
-      <tr v-for="entry in log.entries.value" :key="entry.id">
-        <td>{{ formatTime(entry.occurredAt) }}</td>
+      <tr v-for="entry in log.entries.value" :key="entry.id" :class="{ fresh: log.fresh.value.has(entry.id) }">
+        <td><LogTimestamp :value="entry.occurredAt" /></td>
         <td :title="entry.subjectId">{{ entry.subjectName }}</td>
         <td>
           {{ entry.action }} {{ entry.entityType }}
