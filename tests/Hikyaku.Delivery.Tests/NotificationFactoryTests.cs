@@ -13,6 +13,20 @@ public class NotificationFactoryTests
     readonly NotificationFactory factory = new(new FakeTimeProvider(Now));
 
     [Test]
+    public void Makes_a_sample_marked_as_a_test()
+    {
+        var sample = factory.Sample();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(sample.Test, Is.True);
+            Assert.That(sample.EventType, Is.EqualTo(nameof(MessageFailed)));
+            Assert.That(sample.OccurredAt, Is.EqualTo(Now));
+            Assert.That(sample.NotificationId, Is.Not.EqualTo(Guid.Empty));
+        }
+    }
+
+    [Test]
     public void Maps_MessageFailed()
     {
         var notification = factory.Create(new MessageFailed

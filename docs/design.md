@@ -668,7 +668,7 @@ Zapier works best with flat JSON, so the payload is flat. Fields that don't appl
 }
 ```
 
-The schema is versioned. Breaking changes bump `schemaVersion`, and each destination stays pinned to the version it was created with until an admin changes it.
+Test notifications sent from the API (section 7) carry `"test": true`; real ones don't have the field. The schema is versioned. Breaking changes bump `schemaVersion`, and each destination stays pinned to the version it was created with until an admin changes it.
 
 ### 6.4 ServicePulse links
 

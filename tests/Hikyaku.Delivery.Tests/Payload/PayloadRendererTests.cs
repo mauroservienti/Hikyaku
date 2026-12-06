@@ -44,6 +44,18 @@ public class PayloadRendererTests
     }
 
     [Test]
+    public void Marks_test_notifications()
+    {
+        var options = new PayloadOptions(IncludeExceptionText: false, ServicePulseUrl: null);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Parse(PayloadRenderer.Render(Failure with { Test = true }, options)).GetProperty("test").GetBoolean(), Is.True);
+            Assert.That(Parse(PayloadRenderer.Render(Failure, options)).TryGetProperty("test", out _), Is.False);
+        }
+    }
+
+    [Test]
     public void Leaves_exception_text_out_unless_the_destination_opts_in()
     {
         var without = Parse(PayloadRenderer.Render(Failure, new PayloadOptions(IncludeExceptionText: false, null)));

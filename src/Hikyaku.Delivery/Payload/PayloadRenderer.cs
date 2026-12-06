@@ -52,6 +52,12 @@ public static class PayloadRenderer
             }
 
             WriteIfPresent(json, "servicePulseUrl", ServicePulseLinks.For(notification, options.ServicePulseUrl)?.AbsoluteUri);
+
+            if (notification.Test)
+            {
+                json.WriteBoolean("test", true);
+            }
+
             json.WriteString("source", "hikyaku");
             json.WriteEndObject();
         }
