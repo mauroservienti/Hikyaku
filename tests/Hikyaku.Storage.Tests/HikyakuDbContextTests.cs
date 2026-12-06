@@ -120,4 +120,36 @@ public class HikyakuDbContextTests(DatabaseEngine engine)
         secondState.Version++;
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
     }
+
+    [Test]
+    public async Task Round_trips_audit_log_entries()
+    {
+        await using (var connection = storage.CreateConnection())
+        await using (var context = HikyakuDbContext.Create(engine, schema, connection))
+        {
+            context.AuditLog.Add(new AuditLogEntry
+            {
+                OccurredAt = DateTimeOffset.UtcNow,
+                SubjectId = "user-1",
+                SubjectName = "Ada",
+                Action = AuditAction.Updated,
+                EntityType = "Destination",
+                EntityId = Guid.NewGuid().ToString(),
+                ChangedFields = ["Name", "Url"],
+            });
+            await context.SaveChangesAsync();
+        }
+
+        await using (var connection = storage.CreateConnection())
+        await using (var context = HikyakuDbContext.Create(engine, schema, connection))
+        {
+            var entry = await context.AuditLog.SingleAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(entry.Action, Is.EqualTo(AuditAction.Updated));
+                Assert.That(entry.ChangedFields, Is.EqualTo(new[] { "Name", "Url" }));
+            }
+        }
+    }
 }

@@ -4,6 +4,7 @@ using Hikyaku.Storage.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Hikyaku.Storage;
 
@@ -24,6 +25,8 @@ public sealed class HikyakuDbContext(DbContextOptions<HikyakuDbContext> options,
     public DbSet<DeliveryLogEntry> DeliveryLog => Set<DeliveryLogEntry>();
 
     public DbSet<ErrorQueueEntry> ErrorQueueEntries => Set<ErrorQueueEntry>();
+
+    public DbSet<AuditLogEntry> AuditLog => Set<AuditLogEntry>();
 
     /// <summary>
     /// Creates a context on an existing connection, and enlists it in <paramref name="transaction"/> when given.
@@ -66,14 +69,7 @@ public sealed class HikyakuDbContext(DbContextOptions<HikyakuDbContext> options,
         modelBuilder.Entity<Rule>(entity =>
         {
             entity.ToTable("Rules");
-            entity.Property(r => r.EventTypes)
-                .HasConversion(
-                    types => JsonSerializer.Serialize(types, JsonSerializerOptions.Default),
-                    json => JsonSerializer.Deserialize<List<string>>(json, JsonSerializerOptions.Default) ?? new List<string>(),
-                    new ValueComparer<List<string>>(
-                        (left, right) => (left ?? new List<string>()).SequenceEqual(right ?? new List<string>()),
-                        list => list.Aggregate(0, (hash, item) => HashCode.Combine(hash, item.GetHashCode(StringComparison.Ordinal))),
-                        list => list.ToList()));
+            entity.Property(r => r.EventTypes).HasJsonConversion();
         });
 
         modelBuilder.Entity<SubjectState>(entity =>
@@ -94,6 +90,13 @@ public sealed class HikyakuDbContext(DbContextOptions<HikyakuDbContext> options,
             entity.ToTable("ErrorQueueEntries");
             entity.Property(e => e.Kind).HasConversion<string>();
         });
+
+        modelBuilder.Entity<AuditLogEntry>(entity =>
+        {
+            entity.ToTable("AuditLog");
+            entity.Property(e => e.Action).HasConversion<string>();
+            entity.Property(e => e.ChangedFields).HasJsonConversion();
+        });
     }
 
     /// <summary>
@@ -104,4 +107,17 @@ public sealed class HikyakuDbContext(DbContextOptions<HikyakuDbContext> options,
         public object Create(DbContext context, bool designTime) =>
             (context.GetType(), ((HikyakuDbContext)context).Schema, context.Database.ProviderName, designTime);
     }
+}
+
+static class StringListConversion
+{
+    /// <summary>Stores a list of strings as a JSON array.</summary>
+    public static PropertyBuilder<List<string>> HasJsonConversion(this PropertyBuilder<List<string>> property) =>
+        property.HasConversion(
+            list => JsonSerializer.Serialize(list, JsonSerializerOptions.Default),
+            json => JsonSerializer.Deserialize<List<string>>(json, JsonSerializerOptions.Default) ?? new List<string>(),
+            new ValueComparer<List<string>>(
+                (left, right) => (left ?? new List<string>()).SequenceEqual(right ?? new List<string>()),
+                list => list.Aggregate(0, (hash, item) => HashCode.Combine(hash, item.GetHashCode(StringComparison.Ordinal))),
+                list => list.ToList()));
 }
