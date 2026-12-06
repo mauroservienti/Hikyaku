@@ -11,6 +11,15 @@ using Hikyaku.Storage;
 using Hikyaku.Ui;
 using Microsoft.AspNetCore.DataProtection;
 
+// In a container, Hikyaku is process 1, which ignores the abort that normally ends a process after an unhandled
+// exception: it would spin forever instead of exiting, and the orchestrator would never restart it. Startup
+// failures, such as invalid settings, end up here.
+AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+{
+    Console.Error.WriteLine($"Unhandled exception. {e.ExceptionObject}");
+    Environment.Exit(1);
+};
+
 var (mode, remainingArgs) = HostingModeParser.Parse(args);
 
 var builder = WebApplication.CreateBuilder(remainingArgs);
