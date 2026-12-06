@@ -570,7 +570,7 @@ Hikyaku uses ServiceControl's three role names ([docs](https://docs.particular.n
 
 - With `RoleBasedAuthorizationEnabled=false` (the default, as in ServiceControl), every authenticated user is `admin`. A startup warning recommends enabling it.
 - The roles claim can be a flat name or a dotted path (`realm_access.roles`), and can be a string or an array, as in ServiceControl.
-- Requests without the subject ID and name claims are rejected when RBAC is on, because the audit log needs both.
+- Requests without the subject ID and name claims (`SubjectIdClaim`, default `sub`, and `SubjectNameClaim`, default `preferred_username`, as in ServiceControl) are rejected, because the audit log needs both. This applies with RBAC off too, since every change is audited.
 - **Editing can redirect notifications.** Replacing a destination's URL is an edit, so a writer can send notifications somewhere else. Every such change is in the audit log (5.7), and the Zapier preset still locks the host (5.5). If that's too permissive, changing a URL could be restricted to `admin`; v1 keeps the simple split.
 
 ### 5.4 Secrets at rest

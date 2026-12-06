@@ -48,6 +48,7 @@ public sealed class HikyakuSettings
 
     public DataProtectionSettings DataProtection { get; set; } = new();
 
+    [ValidateObjectMembers]
     public AuthenticationSettings Authentication { get; set; } = new();
 
     [ValidateObjectMembers]
@@ -69,13 +70,65 @@ public sealed class AuditLogSettings
 }
 
 /// <summary>Who may call the configuration API, see docs/design.md section 5.2.</summary>
-public sealed class AuthenticationSettings
+public sealed class AuthenticationSettings : IValidatableObject
 {
-    /// <summary>
-    /// When false, every request is an anonymous admin. For development only. OIDC comes in milestone 4; until then
-    /// the API refuses every request unless this is false.
-    /// </summary>
+    /// <summary>When false, every request is an anonymous admin. For development only.</summary>
     public bool Enabled { get; set; } = true;
+
+    /// <summary>Where the identity provider settings come from.</summary>
+    public AuthenticationSource Source { get; set; } = AuthenticationSource.ServiceControl;
+
+    /// <summary>The OIDC issuer that signs access tokens. Required when <see cref="Source"/> is <c>Explicit</c>.</summary>
+    public Uri? Authority { get; set; }
+
+    /// <summary>The audience access tokens must be issued for. Required when <see cref="Source"/> is <c>Explicit</c>.</summary>
+    public string? Audience { get; set; }
+
+    /// <summary>Refuses an authority without HTTPS. Turn off for development only.</summary>
+    public bool RequireHttpsMetadata { get; set; } = true;
+
+    /// <summary>The token claim with the user's stable ID, recorded in the audit log. ServiceControl's default.</summary>
+    [Required]
+    public string SubjectIdClaim { get; set; } = "sub";
+
+    /// <summary>The token claim with the user's display name, recorded in the audit log. ServiceControl's default.</summary>
+    [Required]
+    public string SubjectNameClaim { get; set; } = "preferred_username";
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (!Enabled || Source != AuthenticationSource.Explicit)
+        {
+            yield break;
+        }
+
+        if (Authority is null)
+        {
+            yield return new ValidationResult("The Authority is required when the authentication source is Explicit.", [nameof(Authority)]);
+        }
+        else if (!Authority.IsAbsoluteUri)
+        {
+            yield return new ValidationResult("The Authority must be an absolute URL.", [nameof(Authority)]);
+        }
+        else if (Authority.Scheme != Uri.UriSchemeHttps && RequireHttpsMetadata)
+        {
+            yield return new ValidationResult("The Authority must use HTTPS. Set RequireHttpsMetadata to false for development.", [nameof(Authority)]);
+        }
+
+        if (string.IsNullOrWhiteSpace(Audience))
+        {
+            yield return new ValidationResult("The Audience is required when the authentication source is Explicit.", [nameof(Audience)]);
+        }
+    }
+}
+
+public enum AuthenticationSource
+{
+    /// <summary>Use the identity provider settings ServiceControl publishes.</summary>
+    ServiceControl,
+
+    /// <summary>Use Hikyaku's own settings.</summary>
+    Explicit,
 }
 
 /// <summary>Where the key ring that encrypts destination secrets is kept, see docs/design.md section 5.4.</summary>

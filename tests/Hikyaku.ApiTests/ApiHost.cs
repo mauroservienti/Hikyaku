@@ -16,7 +16,7 @@ sealed class ApiHost : IAsyncDisposable
     readonly StorageConnectionFactory storage;
     readonly WebApplicationFactory<Program> factory;
 
-    ApiHost(DatabaseEngine engine, bool authenticationEnabled, bool allowLoopback)
+    ApiHost(DatabaseEngine engine, bool authenticationEnabled, bool allowLoopback, IReadOnlyDictionary<string, string?>? settings)
     {
         Engine = engine;
         storage = TestDatabases.Storage(engine);
@@ -36,6 +36,11 @@ sealed class ApiHost : IAsyncDisposable
                 builder.UseSetting("Hikyaku:Outbound:AllowHttp", "true");
                 builder.UseSetting("Hikyaku:Outbound:AllowedNetworks:0", "127.0.0.1/32");
             }
+
+            foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
+            {
+                builder.UseSetting(key, value);
+            }
         });
     }
 
@@ -48,9 +53,10 @@ sealed class ApiHost : IAsyncDisposable
     /// <summary>The same key ring as Hikyaku, to seed and check encrypted secrets.</summary>
     public DestinationSecrets Secrets => Services.GetRequiredService<DestinationSecrets>();
 
-    public static async Task<ApiHost> Start(DatabaseEngine engine, bool authenticationEnabled = false, bool allowLoopback = false)
+    /// <param name="settings">More Hikyaku settings, e.g. <c>Hikyaku:Authentication:Source</c>; they win over the defaults.</param>
+    public static async Task<ApiHost> Start(DatabaseEngine engine, bool authenticationEnabled = false, bool allowLoopback = false, IReadOnlyDictionary<string, string?>? settings = null)
     {
-        var host = new ApiHost(engine, authenticationEnabled, allowLoopback);
+        var host = new ApiHost(engine, authenticationEnabled, allowLoopback, settings);
         await SchemaInstaller.Install(host.storage, host.schema, commandTimeout: 30);
         host.Client = host.factory.CreateClient();
         return host;
