@@ -105,7 +105,20 @@ Stop Hikyaku, start the new image with `--setup` (the examples do this on every 
 
 ## Running one instance
 
-Run a single instance. Rule changes made through the API take effect only in the instance that made them, so a second instance would keep using the old rules (design section 9).
+Run a single instance of each deployment. A second instance with the same settings would compete for the same queue and share the database, and it isn't safe:
+
+- **Rules:** each instance caches the rules in memory and refreshes them only when its own API changes one. The other instance keeps delivering with the old rules until it restarts.
+- **Secrets:** each instance with its own `/keys` volume creates its own key ring, and can't decrypt the destinations saved through the other. Their deliveries fail.
+
+Duplicate detection, the outbox and the rate limits would hold, since they live in the database, but the two problems above make scale-out unsupported in v1 (design sections 1 and 9). During an upgrade, stop the old instance before starting the new one.
+
+### Several deployments on one database server
+
+Separate deployments, for example one per ServiceControl instance, can share a database server, or even a database. Give each its own:
+
+- `HIKYAKU_DATABASE_SCHEMA`: Hikyaku's tables and the outbox both go in this schema.
+- `HIKYAKU_ENDPOINTNAME` and `HIKYAKU_ERRORQUEUE`, when they share a broker: the input and error queue names.
+- `/keys` volume.
 
 ## Decommissioning
 

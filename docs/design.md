@@ -763,7 +763,7 @@ Orchestrator probes, anonymous and minimal: `GET /health` (liveness) and `GET /h
   - `--setup`: create queues and transport infrastructure, the schema, the outbox table and Hikyaku's tables, then exit. This and `--setup-and-run` are the only modes that need rights to create queues or change the schema.
   - `--setup-and-run`: run setup, then keep running normally, as ServiceControl's option of the same name does. Use it when a separate setup container or job isn't wanted. The trade-off is that the running process keeps the elevated credentials.
   - `--unsubscribe`: decommission, then exit.
-- **Single instance in v1.** The outbox and the rate-limit saga would already work with several instances, since they live in the shared database. The rule cache would not: it's invalidated in-process when the API changes rules, so the other instances wouldn't see the change. Scale-out is v2 and needs cache invalidation across instances, e.g. a version row checked periodically.
+- **Single instance in v1.** The outbox and the rate-limit saga would already work with several instances, since they live in the shared database. The rule cache would not: it's invalidated in-process when the API changes rules, so the other instances wouldn't see the change. The key ring wouldn't either: each instance has its own `/keys` volume, so it can't decrypt destinations saved through another instance. Scale-out is v2 and needs cache invalidation across instances, e.g. a version row checked periodically, and a key ring shared through the database.
 - **Observability:** OpenTelemetry traces and metrics (NServiceBus instrumentation plus `hikyaku.deliveries` counters by outcome and destination type). Logs go to stdout as JSON.
 
 ### Deployment guide and examples
