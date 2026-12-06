@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Hikyaku.Delivery.Payload;
 using Hikyaku.Storage;
 using Hikyaku.Storage.Entities;
@@ -34,7 +35,8 @@ public class DeliveryTests(DatabaseEngine engine)
         {
             // Destination URLs and secrets must never be logged, see docs/design.md section 5.4
             var output = scenario.Hikyaku.Output;
-            Assert.That(output, Does.Not.Contain(scenario.Receiver.BaseAddress.Authority));
+            // Not followed by a digit: 127.0.0.1:5123 must not match Hikyaku's own 127.0.0.1:51234
+            Assert.That(output, Does.Not.Match(Regex.Escape(scenario.Receiver.BaseAddress.Authority) + @"(?!\d)"));
             Assert.That(output, Does.Not.Contain(SigningSecret));
             Assert.That(output, Does.Not.Contain(ApiKey));
         }
