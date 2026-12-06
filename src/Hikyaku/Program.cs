@@ -4,6 +4,7 @@ using Hikyaku.Configuration;
 using Hikyaku.Delivery;
 using Hikyaku.Delivery.Outbound;
 using Hikyaku.Health;
+using Hikyaku.Hosting;
 using Hikyaku.Messaging;
 using Hikyaku.Messaging.ServiceControlEvents;
 using Hikyaku.Storage;
@@ -99,6 +100,8 @@ errorQueueRecorder = app.Services.GetRequiredService<ErrorQueueRecorder>();
 app.LogAuthenticationMode(settings, identityProvider);
 app.LogTransportWarnings(settings);
 
+// First, so everything after it sees the original scheme, host and client address
+app.UseReverseProxy(settings.ForwardedHeaders);
 app.UseSecurityHeaders(identityProvider);
 app.UseSpaFiles();
 

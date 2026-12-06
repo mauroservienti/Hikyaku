@@ -57,6 +57,9 @@ public sealed class HikyakuSettings : IValidatableObject
     public AuthenticationSettings Authentication { get; set; } = new();
 
     [ValidateObjectMembers]
+    public ForwardedHeadersSettings ForwardedHeaders { get; set; } = new();
+
+    [ValidateObjectMembers]
     public SubjectStateSettings SubjectState { get; set; } = new();
 
     [ValidateObjectMembers]
@@ -92,6 +95,49 @@ public sealed class HikyakuSettings : IValidatableObject
             yield return new ValidationResult("ServiceControl:Url must use HTTPS, since the identity provider is read from it. Set Authentication:RequireHttpsMetadata to false for development.", ["ServiceControl.Url"]);
         }
     }
+}
+
+/// <summary>
+/// How Hikyaku trusts a reverse proxy's <c>X-Forwarded-*</c> headers, with ServiceControl's names and defaults, see
+/// docs/design.md section 5.8.
+/// </summary>
+public sealed class ForwardedHeadersSettings : IValidatableObject
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Trusts the headers from any client, as ServiceControl does by default. Off when proxies are listed.</summary>
+    public bool TrustAllProxies { get; set; } = true;
+
+    /// <summary>IP addresses of trusted proxies, separated by commas or semicolons.</summary>
+    public string? KnownProxies { get; set; }
+
+    /// <summary>Networks of trusted proxies in CIDR notation, e.g. <c>10.0.0.0/8</c>, separated by commas or semicolons.</summary>
+    public string? KnownNetworks { get; set; }
+
+    public IReadOnlyList<System.Net.IPAddress> Proxies =>
+        [.. Split(KnownProxies).Select(value => System.Net.IPAddress.TryParse(value, out var address) ? address : null).OfType<System.Net.IPAddress>()];
+
+    public IReadOnlyList<System.Net.IPNetwork> Networks =>
+        [.. Split(KnownNetworks).Select(value => System.Net.IPNetwork.TryParse(value, out var network) ? network : (System.Net.IPNetwork?)null).OfType<System.Net.IPNetwork>()];
+
+    /// <summary>Listing proxies or networks turns off <see cref="TrustAllProxies"/>, as in ServiceControl.</summary>
+    public bool TrustsAllProxies => TrustAllProxies && Split(KnownProxies).Length == 0 && Split(KnownNetworks).Length == 0;
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        foreach (var value in Split(KnownProxies).Where(value => !System.Net.IPAddress.TryParse(value, out _)))
+        {
+            yield return new ValidationResult($"ForwardedHeaders:KnownProxies has '{value}', which isn't an IP address.", [nameof(KnownProxies)]);
+        }
+
+        foreach (var value in Split(KnownNetworks).Where(value => !System.Net.IPNetwork.TryParse(value, out _)))
+        {
+            yield return new ValidationResult($"ForwardedHeaders:KnownNetworks has '{value}', which isn't a network in CIDR notation, such as 10.0.0.0/8.", [nameof(KnownNetworks)]);
+        }
+    }
+
+    static string[] Split(string? value) =>
+        value?.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
 }
 
 /// <summary>See docs/design.md section 4.4.</summary>
@@ -154,7 +200,7 @@ public sealed class HealthSettings
     public int ConsecutiveFailuresWarning { get; set; } = 5;
 }
 
-/// <summary>See docs/design.md section 5.7.</summary>
+/// <summary>See docs/design.md section 5.8.</summary>
 public sealed class AuditLogSettings
 {
     /// <summary>How long configuration changes are kept. Older entries are deleted.</summary>

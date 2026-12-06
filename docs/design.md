@@ -617,7 +617,12 @@ Every create, update or delete of a destination or rule, and every acknowledgeme
 
 ### 5.8 HTTP hardening
 
-- **TLS:** Kestrel HTTPS with a certificate, or a reverse proxy. Forwarded-headers settings mirror ServiceControl's (`ForwardedHeaders.Enabled`, `TrustAllProxies`, `KnownProxies`, `KnownNetworks`); production docs recommend `TrustAllProxies=false`.
+- **TLS:** Kestrel HTTPS with a certificate, or a reverse proxy. Forwarded-headers settings mirror ServiceControl's names and defaults:
+  - `ForwardedHeaders.Enabled` (`HIKYAKU_FORWARDEDHEADERS_ENABLED`, default `true`) applies `X-Forwarded-For`, `-Proto` and `-Host`;
+  - `ForwardedHeaders.TrustAllProxies` (default `true`) accepts them from any client, and logs a warning;
+  - `ForwardedHeaders.KnownProxies` (IP addresses) and `ForwardedHeaders.KnownNetworks` (CIDR), separated by commas or semicolons, trust only those, and turn `TrustAllProxies` off when set. Unlike ServiceControl, which logs and skips them, an invalid entry stops startup.
+
+  Production docs recommend listing the proxies. The headers matter for HSTS, which is sent only on HTTPS requests, and for the client address in logs.
 - **Headers:** strict CSP (`default-src 'self'`, plus `connect-src` and `frame-src` for the IdP), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `frame-ancestors 'self'`, and HSTS when HTTPS is on. `frame-ancestors` is `'self'` rather than `'none'` because the hidden frame that renews tokens without a refresh token ends on a Hikyaku page.
 - **Anonymous endpoints:** only `/health`, `/health/ready`, `/api/auth/configuration` and the SPA static files. `/api/me` needs a token but no role, so the UI can tell a user without a role what's missing.
 
