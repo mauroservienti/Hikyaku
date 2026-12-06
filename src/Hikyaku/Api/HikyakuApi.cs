@@ -1,0 +1,23 @@
+using System.Text.Json.Serialization;
+using Hikyaku.Api.Destinations;
+using Hikyaku.Configuration;
+
+namespace Hikyaku.Api;
+
+/// <summary>The configuration API under <c>/api</c>, see docs/design.md section 7.</summary>
+static class HikyakuApi
+{
+    public static void AddHikyakuApi(this IServiceCollection services, HikyakuSettings settings)
+    {
+        services.AddApiAuthentication(settings);
+        services.AddProblemDetails();
+        services.AddScoped<ApiDatabase>();
+        services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    }
+
+    public static void MapHikyakuApi(this WebApplication app)
+    {
+        var api = app.MapGroup("/api");
+        api.MapDestinations();
+    }
+}

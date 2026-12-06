@@ -7,6 +7,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Hikyaku.AcceptanceTests/Hikyaku.AcceptanceTests.csproj" />
+    <Project Path="tests/Hikyaku.ApiTests/Hikyaku.ApiTests.csproj" />
     <Project Path="tests/Hikyaku.Delivery.Tests/Hikyaku.Delivery.Tests.csproj" />
     <Project Path="tests/Hikyaku.Storage.Tests/Hikyaku.Storage.Tests.csproj" />
     <Project Path="tests/Hikyaku.Tests/Hikyaku.Tests.csproj" />

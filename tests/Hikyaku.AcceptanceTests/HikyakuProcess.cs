@@ -1,7 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Net;
-using System.Net.Sockets;
 using System.Reflection;
 
 namespace Hikyaku.AcceptanceTests;
@@ -18,8 +16,11 @@ sealed class HikyakuProcess : IAsyncDisposable
     static readonly string HikyakuPath = typeof(HikyakuProcess).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
         .Single(attribute => attribute.Key == "HikyakuPath").Value!;
 
+    const string ListeningMessage = "Now listening on: ";
+
     readonly Process process;
     readonly ConcurrentQueue<string> output = new();
+    readonly TaskCompletionSource<Uri> listening = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     HikyakuProcess(Process process) => this.process = process;
 
@@ -27,8 +28,6 @@ sealed class HikyakuProcess : IAsyncDisposable
 
     public static async Task<HikyakuProcess> Start(IReadOnlyDictionary<string, string> environment)
     {
-        var url = new Uri($"http://127.0.0.1:{FreePort()}");
-
         var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
             WorkingDirectory = Path.GetDirectoryName(HikyakuPath),
@@ -50,7 +49,9 @@ sealed class HikyakuProcess : IAsyncDisposable
             startInfo.Environment[name] = value;
         }
 
-        startInfo.Environment["ASPNETCORE_URLS"] = url.ToString();
+        // Port 0 lets the OS pick a free port when Kestrel binds, and Hikyaku logs which one. Picking one here and
+        // passing it on would leave a window in which another test could take it.
+        startInfo.Environment["ASPNETCORE_URLS"] = "http://127.0.0.1:0";
         startInfo.Environment["DOTNET_ENVIRONMENT"] = "Production";
         startInfo.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
         // Debug level, so the check that nothing logs a secret covers every message
@@ -65,7 +66,7 @@ sealed class HikyakuProcess : IAsyncDisposable
 
         try
         {
-            await hikyaku.WaitUntilHealthy(new Uri(url, "/health"));
+            await hikyaku.WaitUntilHealthy();
         }
         catch
         {
@@ -78,15 +79,23 @@ sealed class HikyakuProcess : IAsyncDisposable
 
     void Append(string? line)
     {
-        if (line is not null)
+        if (line is null)
         {
-            output.Enqueue(line);
+            return;
+        }
+
+        output.Enqueue(line);
+
+        var listeningAt = line.IndexOf(ListeningMessage, StringComparison.Ordinal);
+        if (listeningAt >= 0 && Uri.TryCreate(line[(listeningAt + ListeningMessage.Length)..].Trim(), UriKind.Absolute, out var url))
+        {
+            listening.TrySetResult(url);
         }
     }
 
     // The health endpoint answers once the web server is listening, which is after the NServiceBus endpoint has
     // started and subscribed to the events.
-    async Task WaitUntilHealthy(Uri health)
+    async Task WaitUntilHealthy()
     {
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
         var deadline = DateTime.UtcNow + StartTimeout;
@@ -98,8 +107,15 @@ sealed class HikyakuProcess : IAsyncDisposable
                 throw new InvalidOperationException($"Hikyaku exited with code {process.ExitCode}:{Environment.NewLine}{Output}");
             }
 
+            if (!listening.Task.IsCompleted)
+            {
+                await Task.Delay(200);
+                continue;
+            }
+
             try
             {
+                var health = new Uri(await listening.Task, "/health");
                 using var response = await client.GetAsync(health);
                 if (response.IsSuccessStatusCode)
                 {
@@ -117,13 +133,6 @@ sealed class HikyakuProcess : IAsyncDisposable
         }
 
         throw new TimeoutException($"Hikyaku didn't become healthy within {StartTimeout}:{Environment.NewLine}{Output}");
-    }
-
-    static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     public async ValueTask DisposeAsync()

@@ -47,6 +47,18 @@ public sealed class HikyakuSettings
     public Uri? ServicePulseUrl { get; set; }
 
     public DataProtectionSettings DataProtection { get; set; } = new();
+
+    public AuthenticationSettings Authentication { get; set; } = new();
+}
+
+/// <summary>Who may call the configuration API, see docs/design.md section 5.2.</summary>
+public sealed class AuthenticationSettings
+{
+    /// <summary>
+    /// When false, every request is an anonymous admin. For development only. OIDC comes in milestone 4; until then
+    /// the API refuses every request unless this is false.
+    /// </summary>
+    public bool Enabled { get; set; } = true;
 }
 
 /// <summary>Where the key ring that encrypts destination secrets is kept, see docs/design.md section 5.4.</summary>

@@ -23,10 +23,13 @@ Requirements: the .NET 10 SDK and Docker.
    ```shell
    HIKYAKU_TRANSPORTTYPE=LearningTransport \
    HIKYAKU_INCLUDELEARNINGTRANSPORT=true \
+   HIKYAKU_AUTHENTICATION_ENABLED=false \
    HIKYAKU_STORAGETYPE=PostgreSQL \
    HIKYAKU_DATABASE_CONNECTIONSTRING="Host=localhost;Database=hikyaku;Username=hikyaku;Password=hikyaku" \
    dotnet run --project src/Hikyaku -- --setup-and-run
    ```
+
+   `HIKYAKU_AUTHENTICATION_ENABLED=false` opens the configuration API under `/api` to anyone, for development. Sign-in comes with OIDC support; until then, the API refuses every request when authentication is enabled, which is the default.
 
    To use SQL Server instead, start it, create the database once, and use the `Hikyaku (Learning + SQL Server)` launch profile, or set `HIKYAKU_STORAGETYPE=SQLServer` and its connection string:
 
@@ -52,7 +55,7 @@ Both use the `.learningtransport` folder at the repository root. To receive real
 dotnet test Hikyaku.slnx
 ```
 
-The storage and acceptance tests start PostgreSQL and SQL Server in Docker with Testcontainers, so Docker must be running, and run against both engines. The acceptance tests run the built Hikyaku application as a separate process, configured through `HIKYAKU_` environment variables, and check what it delivers to a stub webhook receiver.
+The storage, API and acceptance tests start PostgreSQL and SQL Server in Docker with Testcontainers, so Docker must be running, and run against both engines. The acceptance tests run the built Hikyaku application as a separate process, configured through `HIKYAKU_` environment variables, and check what it delivers to a stub webhook receiver.
 
 ## Planned v1 scope
 
