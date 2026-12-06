@@ -27,7 +27,7 @@ static class HikyakuEndpointConfiguration
 
         var endpointConfiguration = new EndpointConfiguration(settings.EndpointName);
 
-        var transport = TransportFactory.Create(new TransportOptions(settings.TransportType, settings.ConnectionString, settings.IncludeLearningTransport));
+        var transport = TransportFactory.Create(settings.TransportOptions());
         transport.TransportTransactionMode = TransportTransactionMode.ReceiveOnly; // required by the outbox
         if (setupOnly && transport is RabbitMQTransport rabbitMQ)
         {

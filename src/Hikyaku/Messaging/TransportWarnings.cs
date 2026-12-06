@@ -9,7 +9,7 @@ static partial class TransportWarnings
     public static void LogTransportWarnings(this WebApplication app, HikyakuSettings settings)
     {
         var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Hikyaku.Transport");
-        foreach (var warning in TransportFactory.Warnings(new TransportOptions(settings.TransportType, settings.ConnectionString, settings.IncludeLearningTransport)))
+        foreach (var warning in TransportFactory.Warnings(settings.TransportOptions()))
         {
             LogWarning(logger, warning);
         }

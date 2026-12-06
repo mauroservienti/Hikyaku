@@ -14,6 +14,7 @@ public static class TransportFactory
     public const string RabbitMQClassicConventionalRouting = "RabbitMQ.ClassicConventionalRouting";
     public const string RabbitMQClassicDirectRouting = "RabbitMQ.ClassicDirectRouting";
     public const string SQLServer = "SQLServer";
+    public const string AzureServiceBus = "NetStandardAzureServiceBus";
 
     delegate TransportDefinition Factory(TransportOptions options, string baseDirectory);
 
@@ -25,6 +26,7 @@ public static class TransportFactory
         [RabbitMQClassicConventionalRouting] = (options, _) => RabbitMQTransportFactory.Create(options.ConnectionString, QueueType.Classic, conventionalRouting: true),
         [RabbitMQClassicDirectRouting] = (options, _) => RabbitMQTransportFactory.Create(options.ConnectionString, QueueType.Classic, conventionalRouting: false),
         [SQLServer] = (options, _) => SqlServerTransportFactory.Create(options.ConnectionString),
+        [AzureServiceBus] = (options, _) => AzureServiceBusTransportFactory.Create(options),
     };
 
     /// <summary>
@@ -45,10 +47,8 @@ public static class TransportFactory
         ["NServiceBus.SqlServerTransport, NServiceBus.Transport.SQLServer"] = SQLServer,
         ["NServiceBus.SqlServerTransport, NServiceBus.Transports.SQLServer"] = SQLServer,
         ["ServiceControl.Transports.SQLServer.ServiceControlSQLServerTransport, ServiceControl.Transports.SQLServer"] = SQLServer,
+        ["ServiceControl.Transports.AzureServiceBus.AzureServiceBusTransport, ServiceControl.Transports.AzureServiceBus"] = AzureServiceBus,
     };
-
-    /// <summary>ServiceControl transport types planned for v1 but not implemented yet.</summary>
-    static readonly string[] Planned = ["NetStandardAzureServiceBus"];
 
     /// <summary>The current name for <paramref name="transportType"/>, or null when it's unknown.</summary>
     public static string? Name(string transportType)
@@ -73,12 +73,7 @@ public static class TransportFactory
             return Factories[name](options, baseDirectory ?? AppContext.BaseDirectory);
         }
 
-        if (Planned.Contains(options.TransportType, StringComparer.OrdinalIgnoreCase))
-        {
-            throw new TransportConfigurationException($"TransportType '{options.TransportType}' is not supported yet. Supported: {string.Join(", ", Factories.Keys)}.");
-        }
-
-        throw new TransportConfigurationException($"TransportType '{options.TransportType}' is unknown. Use the TransportType value of the ServiceControl Error instance.");
+        throw new TransportConfigurationException($"TransportType '{options.TransportType}' is unknown or not supported. Use the TransportType value of the ServiceControl Error instance. Supported: {string.Join(", ", Factories.Keys)}.");
     }
 
     /// <summary>Settings that work but weaken Hikyaku, to log at startup.</summary>

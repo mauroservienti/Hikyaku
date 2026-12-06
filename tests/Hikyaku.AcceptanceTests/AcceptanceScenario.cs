@@ -18,6 +18,8 @@ enum TestTransport
     RabbitMQ,
     /// <summary>On the SQL Server test database, with the scenario's own queue schema.</summary>
     SQLServer,
+    /// <summary>One topic per event, on the <see cref="TestServiceBus"/> emulator.</summary>
+    AzureServiceBus,
 }
 
 /// <summary>
@@ -55,6 +57,7 @@ sealed class AcceptanceScenario : IAsyncDisposable
     {
         TestTransport.RabbitMQ => TransportFactory.RabbitMQQuorumConventionalRouting,
         TestTransport.SQLServer => TransportFactory.SQLServer,
+        TestTransport.AzureServiceBus => TransportFactory.AzureServiceBus,
         _ => TransportFactory.LearningTransport,
     };
 
@@ -90,6 +93,7 @@ sealed class AcceptanceScenario : IAsyncDisposable
         {
             TestTransport.RabbitMQ => await TestBroker.NewVirtualHost(),
             TestTransport.SQLServer => await TestDatabases.NewQueueSchema(),
+            TestTransport.AzureServiceBus => await TestServiceBus.NewHierarchyNamespace(),
             _ => TransportDirectory,
         };
 

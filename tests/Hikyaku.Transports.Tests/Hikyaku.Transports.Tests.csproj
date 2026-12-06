@@ -12,6 +12,7 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="NServiceBus.RabbitMQ" />
     <PackageReference Include="NServiceBus.Transport.SqlServer" />
+    <PackageReference Include="NServiceBus.Transport.AzureServiceBus" />
     <PackageReference Include="NUnit" />
     <PackageReference Include="NUnit.Analyzers" />
     <PackageReference Include="NUnit3TestAdapter" />

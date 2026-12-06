@@ -19,6 +19,9 @@ public sealed class HikyakuSettings : IValidatableObject
 
     public bool IncludeLearningTransport { get; set; }
 
+    /// <summary>Transport-specific settings that don't fit in the connection string, see docs/design.md section 4.4.</summary>
+    public TransportSpecificSettings Transport { get; set; } = new();
+
     [Required]
     public string EndpointName { get; set; } = "Hikyaku";
 
@@ -89,6 +92,21 @@ public sealed class HikyakuSettings : IValidatableObject
             yield return new ValidationResult("ServiceControl:Url must use HTTPS, since the identity provider is read from it. Set Authentication:RequireHttpsMetadata to false for development.", ["ServiceControl.Url"]);
         }
     }
+}
+
+/// <summary>See docs/design.md section 4.4.</summary>
+public sealed class TransportSpecificSettings
+{
+    // Named as ServiceControl names it: ServiceControl_Transport_ASBS_Topology
+#pragma warning disable CA1707
+    public AzureServiceBusSettings ASBS { get; set; } = new();
+#pragma warning restore CA1707
+}
+
+public sealed class AzureServiceBusSettings
+{
+    /// <summary>ServiceControl's custom topology JSON, the value of <c>ServiceControl_Transport_ASBS_Topology</c>.</summary>
+    public string? Topology { get; set; }
 }
 
 /// <summary>The primary ServiceControl instance, see docs/design.md section 5.2.</summary>

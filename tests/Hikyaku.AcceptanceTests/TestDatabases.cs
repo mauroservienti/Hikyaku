@@ -70,6 +70,7 @@ public sealed class TestDatabases
     public async Task Stop()
     {
         await TestBroker.Stop();
+        await TestServiceBus.Stop();
 
         if (postgreSql is not null)
         {

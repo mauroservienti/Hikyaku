@@ -337,6 +337,7 @@ All settings can be supplied as environment variables (`HIKYAKU_` prefix, `_` se
 | `EndpointName` | `HIKYAKU_ENDPOINTNAME` | `Hikyaku` | Input queue name. Change it to run several Hikyaku instances on one broker |
 | `ErrorQueue` | `HIKYAKU_ERRORQUEUE` | `hikyaku.error` | Must not be a ServiceControl error queue, see the guard below |
 | `ServiceControlErrorQueue` | `HIKYAKU_SERVICECONTROLERRORQUEUE` | `error` | Fallback for the guard when `ServiceControl.Url` isn't set or can't be reached |
+| `Transport.ASBS.Topology` | `HIKYAKU_TRANSPORT_ASBS_TOPOLOGY` | none | Azure Service Bus only: ServiceControl's custom topology JSON, see 4.4 |
 | `MaximumConcurrencyLevel` | `HIKYAKU_MAXIMUMCONCURRENCYLEVEL` | `4` | |
 | `Health.NoEventsWarningAfter` | `HIKYAKU_HEALTH_NOEVENTSWARNINGAFTER` | `1.00:00:00` | See 7.1 |
 | `Health.ConsecutiveFailuresWarning` | `HIKYAKU_HEALTH_CONSECUTIVEFAILURESWARNING` | `5` | See 7.1 |
@@ -411,9 +412,9 @@ Compiling the files in via a git submodule pinned to a ServiceControl release is
 
 - The topology must match ServiceControl's:
   - **Topic-per-event (default from ServiceControl 6.4).** Events are published to topics named after the event type, e.g. `servicecontrol.contracts.messagefailed`. Hikyaku subscribes to those topics.
-  - **Single topic.** If ServiceControl uses a `TopicName=` option, Hikyaku must use the same value.
+  - **Single topic.** If ServiceControl uses a `TopicName=` option, Hikyaku must use the same value. ServiceControl then publishes every event to that topic, through the transport's migration topology, so Hikyaku subscribes to all of its events there.
   - **Custom topology.** If ServiceControl uses a custom mapping (`ServiceControl_Transport_ASBS_Topology`), the same JSON goes in `HIKYAKU_TRANSPORT_ASBS_TOPOLOGY`.
-- Supported ServiceControl options: `TopicName`, `TransportType=AmqpWebSockets`, `EnablePartitioning`, `HierarchyNamespace`.
+- Supported ServiceControl options: `TopicName`, `TransportType=AmqpWebSockets`, `EnablePartitioning`, `HierarchyNamespace`. `QueueLengthQueryDelayInterval` is accepted and ignored. Connection strings ServiceControl refuses are refused with the same rules: `sb://` or a trailing `/` on a bare namespace, `ClientId` without managed identity, and a missing `Endpoint`.
 - **Managed identity**, as in ServiceControl:
   - a bare fully-qualified namespace uses `DefaultAzureCredential`; this also covers certificate auth through the `AZURE_*` environment variables;
   - `Authentication=Managed Identity` (with optional `ClientId=`) uses `ManagedIdentityCredential`.
