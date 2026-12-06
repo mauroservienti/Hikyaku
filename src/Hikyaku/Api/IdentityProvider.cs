@@ -7,7 +7,8 @@ namespace Hikyaku.Api;
 /// <summary>The identity provider whose access tokens the API accepts, resolved once at startup.</summary>
 /// <param name="ServiceControlUrl">Where the settings were read from, or null when they're Hikyaku's own.</param>
 /// <param name="AuthorityPinned">True when the authority comes from Hikyaku's settings rather than ServiceControl.</param>
-sealed record IdentityProvider(Uri Authority, string Audience, Uri? ServiceControlUrl, bool AuthorityPinned)
+/// <param name="SignIn">How the UI signs users in.</param>
+sealed record IdentityProvider(Uri Authority, string Audience, Uri? ServiceControlUrl, bool AuthorityPinned, SignIn SignIn)
 {
     /// <summary>ServiceControl's anonymous endpoint that tells ServicePulse how to sign in.</summary>
     public const string ServiceControlPath = "api/authentication/configuration";
@@ -34,9 +35,15 @@ sealed record IdentityProvider(Uri Authority, string Audience, Uri? ServiceContr
             return null;
         }
 
+        var spa = authentication.Spa;
         if (authentication.Source == AuthenticationSource.Explicit)
         {
-            return new IdentityProvider(authentication.Authority!, authentication.Audience!, ServiceControlUrl: null, AuthorityPinned: true);
+            var explicitSignIn = new SignIn(
+                spa.ClientId,
+                spa.Authority?.AbsoluteUri ?? authentication.Authority!.OriginalString,
+                spa.ApiScopes,
+                SignInScopes.Compose(spa.ApiScopes, spa.OfflineAccessScopeEnabled ?? true));
+            return new IdentityProvider(authentication.Authority!, authentication.Audience!, ServiceControlUrl: null, AuthorityPinned: true, explicitSignIn);
         }
 
         var url = new Uri(WithTrailingSlash(settings.ServiceControl.Url!), ServiceControlPath);
@@ -57,7 +64,14 @@ sealed record IdentityProvider(Uri Authority, string Audience, Uri? ServiceContr
             throw new InvalidOperationException($"ServiceControl at {url} returned an authority without HTTPS, {authority}. Set Authentication:RequireHttpsMetadata to false for development.");
         }
 
-        return new IdentityProvider(authority, audience, settings.ServiceControl.Url, AuthorityPinned: authentication.Authority is not null);
+        // ServicePulse's sign-in settings, unless Hikyaku sets its own. ServiceControl before 6.18.3 returns no scopes.
+        var apiScopes = spa.ApiScopes ?? published.ApiScopes;
+        var scopes = spa.ApiScopes is null && spa.OfflineAccessScopeEnabled is null && published.Scopes is not null
+            ? published.Scopes
+            : SignInScopes.Compose(apiScopes, spa.OfflineAccessScopeEnabled ?? true);
+        var signIn = new SignIn(spa.ClientId ?? published.ClientId, spa.Authority?.AbsoluteUri ?? published.Authority, apiScopes, scopes);
+
+        return new IdentityProvider(authority, audience, settings.ServiceControl.Url, AuthorityPinned: authentication.Authority is not null, signIn);
     }
 
     static PublishedAuthentication Read(Uri url)
@@ -83,9 +97,20 @@ sealed record IdentityProvider(Uri Authority, string Audience, Uri? ServiceContr
 
     static Uri? AbsoluteUrl(string? value) => Uri.TryCreate(value, UriKind.Absolute, out var url) ? url : null;
 
-    /// <summary>The part of ServiceControl's response that Hikyaku uses to validate tokens.</summary>
+    /// <summary>
+    /// ServiceControl's response. <c>authority</c> is where ServicePulse signs in: ServiceControl's own authority
+    /// unless <c>Authentication.ServicePulse.Authority</c> overrides it.
+    /// </summary>
     sealed record PublishedAuthentication(
         [property: JsonPropertyName("enabled")] bool Enabled,
         [property: JsonPropertyName("authority")] string? Authority,
-        [property: JsonPropertyName("audience")] string? Audience);
+        [property: JsonPropertyName("audience")] string? Audience,
+        [property: JsonPropertyName("client_id")] string? ClientId,
+        [property: JsonPropertyName("api_scopes")] string? ApiScopes,
+        [property: JsonPropertyName("scopes")] string? Scopes);
 }
+
+/// <summary>How the UI signs users in, as ServicePulse does.</summary>
+/// <param name="ApiScopes">As configured: a JSON array or a space-separated list.</param>
+/// <param name="Scopes">Everything the UI requests, see <see cref="SignInScopes.Compose"/>.</param>
+sealed record SignIn(string? ClientId, string? Authority, string? ApiScopes, string Scopes);

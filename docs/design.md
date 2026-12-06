@@ -523,6 +523,8 @@ Hikyaku supports two modes:
   - Discovery runs **once at startup**. Nothing changes at runtime. If the fetch fails, startup fails: Hikyaku never falls back to running without auth. `--setup` skips it, since it serves no requests.
   - If ServiceControl reports `enabled: false`, Hikyaku refuses to start unless `Authentication.Enabled=false` is set explicitly in Hikyaku (development).
   - Any discovered value can be overridden or pinned in Hikyaku's own settings. Pinning `Authority` is recommended in production, so a tampered or misconfigured discovery endpoint can't change which issuer is trusted.
+  - The `authority` ServiceControl returns is where ServicePulse signs in: `Authentication.ServicePulse.Authority` when set, otherwise ServiceControl's own authority. If the two differ, e.g. an Entra ID `/v2.0` sign-in authority in front of a v1 API, pin `Authority` to the issuer of the access tokens.
+  - `GET /api/auth/configuration` passes on ServicePulse's `client_id`, `api_scopes` and `scopes`. Any `Authentication.Spa.*` setting replaces the value from ServiceControl, and `scopes` is then composed the same way ServiceControl does: the API scopes, `openid profile email`, and `offline_access` unless `Spa.OfflineAccessScopeEnabled=false`.
 
 **Trade-off of mode A.** A token obtained in Hikyaku is valid against ServiceControl, and the reverse. In practice it's the same people with the same roles, but the scope of a stolen token is wider. Mode B avoids this.
 

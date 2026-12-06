@@ -133,6 +133,16 @@ public class HikyakuSettingsTests
     }
 
     [Test]
+    public void Refuses_API_scopes_that_are_not_a_JSON_array()
+    {
+        var values = new Dictionary<string, string?>(Minimal) { ["Hikyaku:Authentication:Spa:ApiScopes"] = """["api://hikyaku/api.access",""" };
+
+        var exception = Assert.Throws<OptionsValidationException>(() => Load(values));
+
+        Assert.That(exception.Message, Does.Contain("Spa:ApiScopes"));
+    }
+
+    [Test]
     public void Refuses_a_pinned_authority_without_HTTPS()
     {
         var values = new Dictionary<string, string?>(Minimal) { ["Hikyaku:Authentication:Authority"] = "http://idp.example.com" };

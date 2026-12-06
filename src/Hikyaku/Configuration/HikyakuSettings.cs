@@ -124,6 +124,10 @@ public sealed class AuthenticationSettings : IValidatableObject
     /// <summary>Refuses an authority without HTTPS. Turn off for development only.</summary>
     public bool RequireHttpsMetadata { get; set; } = true;
 
+    /// <summary>How the UI signs users in. With ServiceControl as the source, each value overrides ServicePulse's.</summary>
+    [ValidateObjectMembers]
+    public SpaSettings Spa { get; set; } = new();
+
     /// <summary>
     /// Reads the user's roles from the token. When false, the default as in ServiceControl, every signed-in user is
     /// an admin.
@@ -178,6 +182,38 @@ public sealed class AuthenticationSettings : IValidatableObject
         if (Source == AuthenticationSource.Explicit && string.IsNullOrWhiteSpace(Audience))
         {
             yield return new ValidationResult("The Audience is required when the authentication source is Explicit.", [nameof(Audience)]);
+        }
+    }
+}
+
+/// <summary>The sign-in settings the UI reads from <c>GET /api/auth/configuration</c>, see docs/design.md section 5.2.</summary>
+public sealed class SpaSettings : IValidatableObject
+{
+    /// <summary>The UI's OIDC client ID. With ServiceControl as the source, ServicePulse's by default.</summary>
+    public string? ClientId { get; set; }
+
+    /// <summary>Where the UI signs in, when it differs from <see cref="AuthenticationSettings.Authority"/>.</summary>
+    public Uri? Authority { get; set; }
+
+    /// <summary>The API scopes the UI requests: a JSON array such as <c>["api://hikyaku/api.access"]</c>.</summary>
+    public string? ApiScopes { get; set; }
+
+    /// <summary>
+    /// Whether the UI requests <c>offline_access</c>, for refresh tokens. Unset means yes, or ServiceControl's choice
+    /// when ServiceControl is the source.
+    /// </summary>
+    public bool? OfflineAccessScopeEnabled { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (Authority is not null && !Authority.IsAbsoluteUri)
+        {
+            yield return new ValidationResult("Spa:Authority must be an absolute URL.", [nameof(Authority)]);
+        }
+
+        if (ApiScopes is not null && SignInScopes.ParseApiScopes(ApiScopes) is null)
+        {
+            yield return new ValidationResult("Spa:ApiScopes must be a JSON array of scopes, e.g. [\"api://hikyaku/api.access\"].", [nameof(ApiScopes)]);
         }
     }
 }
