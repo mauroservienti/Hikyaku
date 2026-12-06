@@ -19,14 +19,16 @@ sealed record HealthReport(
 sealed record InstanceInfo(string Version, DateTimeOffset StartedAt, string EndpointName, string TransportType, string StorageType);
 
 /// <param name="LastMessageReceivedAt">Since startup; null when nothing was received yet.</param>
-sealed record TransportCheck(HealthStatus Status, string? Description, bool EndpointStarted, string InputQueue, DateTimeOffset? LastMessageReceivedAt);
+/// <param name="LastCriticalErrorAt">When NServiceBus last raised a critical error, such as repeated receive failures.</param>
+sealed record TransportCheck(HealthStatus Status, string? Description, bool EndpointStarted, string InputQueue, DateTimeOffset? LastMessageReceivedAt, DateTimeOffset? LastCriticalErrorAt, string? LastCriticalError);
 
 /// <param name="PendingScripts">Schema scripts that <c>--setup</c> still has to apply.</param>
 sealed record DatabaseCheck(HealthStatus Status, string? Description, bool Reachable, int? RoundTripMs, IReadOnlyList<string> PendingScripts);
 
 /// <param name="LastEvents">When each event type was last received, since startup.</param>
 /// <param name="NoEventsWarningAfter">How long without any event before the check is degraded.</param>
-sealed record ServiceControlCheck(HealthStatus Status, string? Description, Uri? Url, DateTimeOffset? LastEventAt, IReadOnlyDictionary<string, DateTimeOffset> LastEvents, TimeSpan NoEventsWarningAfter);
+/// <param name="Reachable">Whether ServiceControl answered over HTTP; null when <c>ServiceControl.Url</c> isn't set.</param>
+sealed record ServiceControlCheck(HealthStatus Status, string? Description, Uri? Url, DateTimeOffset? LastEventAt, IReadOnlyDictionary<string, DateTimeOffset> LastEvents, TimeSpan NoEventsWarningAfter, bool? Reachable = null);
 
 sealed record DeliveriesCheck(HealthStatus Status, string? Description, int ConsecutiveFailuresWarning, IReadOnlyList<DestinationDeliveries> Destinations);
 

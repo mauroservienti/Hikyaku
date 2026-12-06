@@ -12,6 +12,12 @@ sealed class ProcessingActivity(TimeProvider timeProvider)
 {
     readonly ConcurrentDictionary<string, DateTimeOffset> lastEvents = new(StringComparer.Ordinal);
     long lastMessageTicks;
+    CriticalErrorRecord? lastCriticalError;
+
+    /// <summary>The last critical error NServiceBus raised, such as repeated failures to receive from the transport.</summary>
+    public CriticalErrorRecord? LastCriticalError => Volatile.Read(ref lastCriticalError);
+
+    public void CriticalError(string error) => Volatile.Write(ref lastCriticalError, new CriticalErrorRecord(timeProvider.GetUtcNow(), error));
 
     public DateTimeOffset StartedAt { get; } = timeProvider.GetUtcNow();
 
@@ -40,6 +46,9 @@ sealed class ProcessingActivity(TimeProvider timeProvider)
 }
 
 /// <summary>Records every message received in <see cref="ProcessingActivity"/>, before its handlers run.</summary>
+/// <param name="Error">NServiceBus's description, without the exception, which can name hosts and credentials.</param>
+sealed record CriticalErrorRecord(DateTimeOffset At, string Error);
+
 sealed class ProcessingActivityBehavior(ProcessingActivity activity) : Behavior<IIncomingLogicalMessageContext>
 {
     public override Task Invoke(IIncomingLogicalMessageContext context, Func<Task> next)

@@ -13,9 +13,9 @@ export interface HealthReport {
   status: HealthStatus
   checkedAt: string
   instance: { version: string; startedAt: string; endpointName: string; transportType: string; storageType: string }
-  transport: Check & { endpointStarted: boolean; inputQueue: string; lastMessageReceivedAt: string | null }
+  transport: Check & { endpointStarted: boolean; inputQueue: string; lastMessageReceivedAt: string | null; lastCriticalErrorAt: string | null; lastCriticalError: string | null }
   database: Check & { reachable: boolean; roundTripMs: number | null; pendingScripts: string[] }
-  serviceControl: Check & { url: string | null; lastEventAt: string | null; lastEvents: Record<string, string>; noEventsWarningAfter: string }
+  serviceControl: Check & { url: string | null; lastEventAt: string | null; lastEvents: Record<string, string>; noEventsWarningAfter: string; reachable: boolean | null }
   deliveries: Check & { consecutiveFailuresWarning: number; destinations: DestinationDeliveries[] }
   errorQueue: Check & { unacknowledged: number }
   secrets: Check & { activeKeyExpiresAt: string | null }

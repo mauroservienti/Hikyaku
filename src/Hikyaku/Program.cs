@@ -53,6 +53,7 @@ builder.Services.AddHikyakuApi(settings, identityProvider);
 
 // The API is mapped in every mode, and the health report endpoint needs the monitor. --setup doesn't run it.
 builder.Services.AddSingleton<HealthMonitor>();
+builder.Services.AddHttpClient(HealthMonitor.ServiceControlClient, client => client.Timeout = HealthMonitor.ServiceControlTimeout);
 
 if (mode != HostingMode.Setup)
 {

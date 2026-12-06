@@ -23,9 +23,18 @@ sealed partial class HealthMonitor(
     IDataProtectionProvider dataProtection,
     IKeyManager keyManager,
     TimeProvider timeProvider,
+    IHttpClientFactory httpClients,
     ILogger<HealthMonitor> logger) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
+
+    /// <summary>The client that checks ServiceControl answers, with its own short timeout.</summary>
+    public const string ServiceControlClient = "Hikyaku.Health.ServiceControl";
+
+    public static readonly TimeSpan ServiceControlTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long a critical error makes the transport unhealthy, when no message arrived since.</summary>
+    public static readonly TimeSpan CriticalErrorWindow = TimeSpan.FromMinutes(10);
 
     static readonly DeliveryOutcome[] Failures = [DeliveryOutcome.Rejected, DeliveryOutcome.Blocked, DeliveryOutcome.Exhausted];
 
@@ -89,9 +98,10 @@ sealed partial class HealthMonitor(
         var now = timeProvider.GetUtcNow();
         var instance = new InstanceInfo(Version, activity.StartedAt, settings.EndpointName, settings.TransportType, settings.StorageType?.ToString() ?? "");
 
-        var transport = CheckTransport();
+        var transport = CheckTransport(lifetime.ApplicationStarted.IsCancellationRequested, settings.EndpointName, activity, now);
+        var reachable = PingServiceControl(cancellationToken);
         var database = await CheckDatabase(cancellationToken).ConfigureAwait(false);
-        var serviceControl = CheckServiceControl(activity, settings.Health, settings.ServiceControl.Url, now);
+        var serviceControl = CheckServiceControl(activity, settings.Health, settings.ServiceControl.Url, now, await reachable.ConfigureAwait(false));
         var deliveries = await Guard(() => CheckDeliveries(now, cancellationToken), status => new DeliveriesCheck(status, "The deliveries couldn't be read from the database.", settings.Health.ConsecutiveFailuresWarning, [])).ConfigureAwait(false);
         var errorQueue = await Guard(() => CheckErrorQueue(cancellationToken), status => new ErrorQueueCheck(status, "The error-queue entries couldn't be read from the database.", 0)).ConfigureAwait(false);
         var secrets = CheckSecrets(now);
@@ -100,16 +110,56 @@ sealed partial class HealthMonitor(
         return new HealthReport(statuses.Min(), now, instance, transport, database, serviceControl, deliveries, errorQueue, secrets);
     }
 
-    TransportCheck CheckTransport()
+    /// <summary>
+    /// The transport is unhealthy while the endpoint isn't running, or when NServiceBus raised a critical error in the
+    /// last <see cref="CriticalErrorWindow"/> and no message arrived since: transports raise one when they keep failing
+    /// to receive, as when the broker goes away. An older critical error with no message since only degrades it, as
+    /// the transport may have recovered with nothing to receive.
+    /// </summary>
+    internal static TransportCheck CheckTransport(bool started, string inputQueue, ProcessingActivity activity, DateTimeOffset now)
     {
-        var started = lifetime.ApplicationStarted.IsCancellationRequested;
-        return new TransportCheck(
-            started ? HealthStatus.Healthy : HealthStatus.Unhealthy,
-            started ? null : "The endpoint isn't running.",
-            started,
-            settings.EndpointName,
-            activity.LastMessageReceivedAt);
+        var lastMessage = activity.LastMessageReceivedAt;
+        var critical = activity.LastCriticalError;
+        var unresolved = critical is not null && (lastMessage is null || lastMessage < critical.At);
+
+        var (status, description) = (started, unresolved) switch
+        {
+            (false, _) => (HealthStatus.Unhealthy, "The endpoint isn't running."),
+            (true, true) when now - critical!.At < CriticalErrorWindow => (HealthStatus.Unhealthy, $"The transport reported a critical error at {critical.At:u}: {critical.Error} Check that the broker or database is reachable."),
+            (true, true) => (HealthStatus.Degraded, $"No message was received since the transport reported a critical error at {critical!.At:u}: {critical.Error}"),
+            _ => (HealthStatus.Healthy, (string?)null),
+        };
+
+        return new TransportCheck(status, description, started, inputQueue, lastMessage, critical?.At, critical?.Error);
     }
+
+    /// <summary>
+    /// Whether ServiceControl answers at all: any HTTP response counts, since its API needs a token. Null when
+    /// <c>ServiceControl.Url</c> isn't set.
+    /// </summary>
+    async Task<bool?> PingServiceControl(CancellationToken cancellationToken)
+    {
+        if (settings.ServiceControl.Url is not { } url)
+        {
+            return null;
+        }
+
+        try
+        {
+            var client = httpClients.CreateClient(ServiceControlClient);
+            using var response = await client.GetAsync(new Uri(WithTrailingSlash(url), IdentityProviderPath), cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            LogCheckFailed(logger, "ServiceControl", exception);
+            return false;
+        }
+    }
+
+    const string IdentityProviderPath = Api.IdentityProvider.ServiceControlPath;
+
+    static Uri WithTrailingSlash(Uri url) => url.AbsoluteUri.EndsWith('/') ? url : new Uri(url.AbsoluteUri + "/");
 
     async Task<DatabaseCheck> CheckDatabase(CancellationToken cancellationToken)
     {
@@ -138,7 +188,11 @@ sealed partial class HealthMonitor(
         }
     }
 
-    internal static ServiceControlCheck CheckServiceControl(ProcessingActivity activity, HealthSettings health, Uri? url, DateTimeOffset now)
+    /// <summary>
+    /// Degraded when no event arrived for a while, or ServiceControl doesn't answer. Hikyaku keeps delivering while
+    /// ServiceControl's API is down, since events come through the transport.
+    /// </summary>
+    internal static ServiceControlCheck CheckServiceControl(ProcessingActivity activity, HealthSettings health, Uri? url, DateTimeOffset now, bool? reachable = null)
     {
         var lastEvents = activity.LastEvents;
         DateTimeOffset? lastEventAt = lastEvents.Count == 0 ? null : lastEvents.Values.Max();
@@ -148,13 +202,20 @@ sealed partial class HealthMonitor(
         var quietSince = lastEventAt ?? activity.StartedAt;
         var quiet = now - quietSince >= warnAfter;
 
+        string[] problems =
+        [
+            .. quiet ? [$"No event from ServiceControl since {quietSince:u}. Check that ServiceControl has EnableExternalIntegrationsPublishing set to true, and that Hikyaku subscribes on the same transport."] : Array.Empty<string>(),
+            .. reachable == false ? [$"ServiceControl doesn't answer at {url}."] : Array.Empty<string>(),
+        ];
+
         return new ServiceControlCheck(
-            quiet ? HealthStatus.Degraded : HealthStatus.Healthy,
-            quiet ? $"No event from ServiceControl since {quietSince:u}. Check that ServiceControl has EnableExternalIntegrationsPublishing set to true, and that Hikyaku subscribes on the same transport." : null,
+            problems.Length > 0 ? HealthStatus.Degraded : HealthStatus.Healthy,
+            problems.Length > 0 ? string.Join(" ", problems) : null,
             url,
             lastEventAt,
             lastEvents,
-            warnAfter);
+            warnAfter,
+            reachable);
     }
 
     async Task<DeliveriesCheck> CheckDeliveries(DateTimeOffset now, CancellationToken cancellationToken)

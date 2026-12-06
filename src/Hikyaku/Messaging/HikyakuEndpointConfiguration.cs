@@ -54,6 +54,14 @@ static class HikyakuEndpointConfiguration
         if (activity is not null)
         {
             endpointConfiguration.Pipeline.Register(new ProcessingActivityBehavior(activity), "Records when messages are received, for the health report");
+
+            // NServiceBus logs critical errors and keeps retrying, which is what Hikyaku wants. Recording them lets the
+            // health report show a transport that went away after startup, see docs/design.md section 7.1.
+            endpointConfiguration.DefineCriticalErrorAction((context, _) =>
+            {
+                activity.CriticalError(context.Error);
+                return Task.CompletedTask;
+            });
         }
 
         var persistence = endpointConfiguration.UsePersistence<SqlPersistence>();

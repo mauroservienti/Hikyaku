@@ -727,9 +727,9 @@ Orchestrator probes, anonymous and minimal: `GET /health` (liveness) and `GET /h
 | Area | What's shown | Degraded / Unhealthy when |
 | --- | --- | --- |
 | Instance | Version, uptime, transport type, endpoint name, storage type | |
-| Transport | Connected, input queue, time of the last message received | Unhealthy: the endpoint isn't running or the transport is unreachable |
+| Transport | Input queue, time of the last message received, last critical error | Unhealthy: the endpoint isn't running, or NServiceBus raised a critical error in the last 10 minutes and no message arrived since. Transports raise one when they keep failing to receive, as when the broker goes away. Degraded: an older critical error with no message since |
 | Database | Reachable, round-trip time, schema scripts up to date | Unhealthy: unreachable or scripts pending |
-| ServiceControl | Last event received, per event type; `ServiceControl.Url` reachable; error queue guard result (4.2) | Degraded: no event for `Health.NoEventsWarningAfter` (default 24 hours). Unhealthy: the error queue tripwire fired |
+| ServiceControl | Last event received, per event type; `ServiceControl.Url` reachable; error queue guard result (4.2) | Degraded: no event for `Health.NoEventsWarningAfter` (default 24 hours), or ServiceControl doesn't answer over HTTP within 5 seconds (any response counts). Not Unhealthy: Hikyaku keeps delivering, since events come through the transport. Unhealthy: the error queue tripwire fired |
 | Deliveries | Per destination: last success, last failure, consecutive failures, counts by outcome for the last hour and 24 hours, deliveries waiting on throttling (3.5) | Degraded: a destination has `Health.ConsecutiveFailuresWarning` (default 5) consecutive failures |
 | Error queue | Unacknowledged entries in `hikyaku.error` (3.6), with a link to the list | Degraded: any unacknowledged entry |
 | Secrets | Data Protection key ring readable, time until the active key expires | Unhealthy: the key ring can't be read, so no delivery can decrypt its URL |
