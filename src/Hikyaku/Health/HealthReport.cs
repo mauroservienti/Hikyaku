@@ -26,9 +26,13 @@ sealed record TransportCheck(HealthStatus Status, string? Description, bool Endp
 sealed record DatabaseCheck(HealthStatus Status, string? Description, bool Reachable, int? RoundTripMs, IReadOnlyList<string> PendingScripts);
 
 /// <param name="LastEvents">When each event type was last received, since startup.</param>
-/// <param name="NoEventsWarningAfter">How long without any event before the check is degraded.</param>
+/// <param name="NoEventsWarningAfter">How long without any event before the check reports that it's quiet.</param>
 /// <param name="Reachable">Whether ServiceControl answered over HTTP; null when <c>ServiceControl.Url</c> isn't set.</param>
-sealed record ServiceControlCheck(HealthStatus Status, string? Description, Uri? Url, DateTimeOffset? LastEventAt, IReadOnlyDictionary<string, DateTimeOffset> LastEvents, TimeSpan NoEventsWarningAfter, bool? Reachable = null);
+/// <param name="QuietSince">
+/// Set when no event arrived for <paramref name="NoEventsWarningAfter"/>: since the last event, or since startup. A notice,
+/// not a problem: a system where nothing fails sends no events. It doesn't change <paramref name="Status"/>.
+/// </param>
+sealed record ServiceControlCheck(HealthStatus Status, string? Description, Uri? Url, DateTimeOffset? LastEventAt, IReadOnlyDictionary<string, DateTimeOffset> LastEvents, TimeSpan NoEventsWarningAfter, bool? Reachable = null, DateTimeOffset? QuietSince = null);
 
 sealed record DeliveriesCheck(HealthStatus Status, string? Description, int ConsecutiveFailuresWarning, IReadOnlyList<DestinationDeliveries> Destinations);
 

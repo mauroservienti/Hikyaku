@@ -40,16 +40,36 @@ describe('health page', () => {
     expect(wrapper.find('.checklist').exists()).toBe(false)
   })
 
-  it('shows why a check is degraded and what is left to set up', async () => {
+  it('shows why a check is degraded', async () => {
     const report: HealthReport = {
       ...healthyReport,
       status: 'Degraded',
-      serviceControl: { ...healthyReport.serviceControl, status: 'Degraded', description: 'No event from ServiceControl since 2026-03-01.', lastEventAt: null, lastEvents: {} },
+      errorQueue: { status: 'Degraded', description: '2 messages in hikyaku.error aren\'t acknowledged yet.', unacknowledged: 2 },
     }
     const { api } = fakeApi(responses(report))
     const { wrapper } = await mountPage(HealthView, '/', api, ['reader'])
 
-    expect(wrapper.find('.check-Degraded').text()).toContain('No event from ServiceControl')
+    expect(wrapper.find('.overall').text()).toContain('Degraded')
+    expect(wrapper.find('.check-Degraded').text()).toContain('aren\'t acknowledged yet')
+  })
+
+  it('shows a quiet ServiceControl as a notice, and what is left to set up', async () => {
+    const report: HealthReport = {
+      ...healthyReport,
+      serviceControl: {
+        ...healthyReport.serviceControl,
+        description: 'No event from ServiceControl since 2026-03-01.',
+        lastEventAt: null,
+        lastEvents: {},
+        quietSince: '2026-03-01T00:00:00Z',
+      },
+    }
+    const { api } = fakeApi(responses(report))
+    const { wrapper } = await mountPage(HealthView, '/', api, ['reader'])
+
+    expect(wrapper.find('.overall').text()).toContain('Healthy')
+    expect(wrapper.find('.check-Quiet h3').text()).toBe('ServiceControl Quiet')
+    expect(wrapper.find('.check-Quiet').text()).toContain('No event from ServiceControl')
     expect(wrapper.find('.checklist').text()).toContain('EnableExternalIntegrationsPublishing')
   })
 

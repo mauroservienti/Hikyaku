@@ -31,7 +31,13 @@ const checks = computed(() => {
   return [
     { name: 'Transport', check: r.transport, detail: r.transport.lastMessageReceivedAt ? `Last message received ${formatTime(r.transport.lastMessageReceivedAt)}` : 'No message received since startup' },
     { name: 'Database', check: r.database, detail: r.database.reachable ? `Reachable, ${r.database.roundTripMs} ms` : 'Not reachable' },
-    { name: 'ServiceControl', check: r.serviceControl, detail: r.serviceControl.lastEventAt ? `Last event ${formatTime(r.serviceControl.lastEventAt)}` : 'No event since startup' },
+    {
+      name: 'ServiceControl',
+      check: r.serviceControl,
+      detail: r.serviceControl.lastEventAt ? `Last event ${formatTime(r.serviceControl.lastEventAt)}` : 'No event since startup',
+      // No event for a while is a notice, not a problem: a system where nothing fails sends none
+      notice: r.serviceControl.status === 'Healthy' && r.serviceControl.quietSince ? 'Quiet' : undefined,
+    },
     { name: 'Deliveries', check: r.deliveries, detail: `${r.deliveries.destinations.length} destinations` },
     { name: 'Error queue', check: r.errorQueue, detail: `${r.errorQueue.unacknowledged} unacknowledged` },
     { name: 'Secrets', check: r.secrets, detail: r.secrets.activeKeyExpiresAt ? `Active key expires ${formatTime(r.secrets.activeKeyExpiresAt)}` : 'Key ring readable' },
@@ -100,8 +106,8 @@ onUnmounted(() => clearInterval(timer))
     </section>
 
     <div class="checks">
-      <div v-for="item in checks" :key="item.name" class="check" :class="`check-${item.check.status}`">
-        <h3>{{ item.name }} <span :class="`status-${item.check.status}`">{{ item.check.status }}</span></h3>
+      <div v-for="item in checks" :key="item.name" class="check" :class="`check-${item.notice ?? item.check.status}`">
+        <h3>{{ item.name }} <span :class="`status-${item.notice ?? item.check.status}`">{{ item.notice ?? item.check.status }}</span></h3>
         <p class="muted">{{ item.detail }}</p>
         <p v-if="item.check.description">{{ item.check.description }}</p>
       </div>

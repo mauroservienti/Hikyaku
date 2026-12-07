@@ -12,7 +12,7 @@ public class ServiceControlHealthTests
     static readonly HealthSettings Health = new() { NoEventsWarningAfter = TimeSpan.FromHours(24) };
 
     [Test]
-    public void Is_healthy_until_the_warning_time_passes_without_events()
+    public void Notes_a_quiet_period_without_degrading()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero));
         var activity = new ProcessingActivity(time);
@@ -24,8 +24,10 @@ public class ServiceControlHealthTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(before.Status, Is.EqualTo(HealthStatus.Healthy));
-            Assert.That(after.Status, Is.EqualTo(HealthStatus.Degraded));
+            Assert.That(before.QuietSince, Is.Null);
+            Assert.That(before.Description, Is.Null);
+            Assert.That(after.Status, Is.EqualTo(HealthStatus.Healthy), "a system where nothing fails sends no events");
+            Assert.That(after.QuietSince, Is.EqualTo(activity.StartedAt));
             Assert.That(after.Description, Does.Contain("EnableExternalIntegrationsPublishing"));
             Assert.That(after.LastEventAt, Is.Null);
         }
@@ -47,7 +49,7 @@ public class ServiceControlHealthTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(check.Status, Is.EqualTo(HealthStatus.Healthy));
+            Assert.That(check.QuietSince, Is.Null);
             Assert.That(check.LastEventAt, Is.EqualTo(failedAt.AddHours(2)));
             Assert.That(check.LastEvents, Is.EqualTo(new Dictionary<string, DateTimeOffset> { ["HeartbeatStopped"] = failedAt.AddHours(2), ["MessageFailed"] = failedAt }));
         }

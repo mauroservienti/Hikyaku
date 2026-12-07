@@ -191,7 +191,7 @@ public sealed class CleanupSettings
 /// <summary>See docs/design.md section 7.1.</summary>
 public sealed class HealthSettings
 {
-    /// <summary>How long without any event from ServiceControl before the health report is degraded.</summary>
+    /// <summary>How long without any event from ServiceControl before the health report notes that it's quiet.</summary>
     [Range(typeof(TimeSpan), "00:01:00", "365.00:00:00")]
     public TimeSpan NoEventsWarningAfter { get; set; } = TimeSpan.FromHours(24);
 

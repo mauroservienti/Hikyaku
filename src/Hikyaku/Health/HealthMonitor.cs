@@ -189,8 +189,9 @@ sealed partial class HealthMonitor(
     }
 
     /// <summary>
-    /// Degraded when no event arrived for a while, or ServiceControl doesn't answer. Hikyaku keeps delivering while
-    /// ServiceControl's API is down, since events come through the transport.
+    /// Degraded when ServiceControl doesn't answer; Hikyaku keeps delivering while its API is down, since events come
+    /// through the transport. No event for a while is only a notice, <see cref="ServiceControlCheck.QuietSince"/>: it
+    /// may be a configuration problem, or a system where nothing failed.
     /// </summary>
     internal static ServiceControlCheck CheckServiceControl(ProcessingActivity activity, HealthSettings health, Uri? url, DateTimeOffset now, bool? reachable = null)
     {
@@ -202,20 +203,21 @@ sealed partial class HealthMonitor(
         var quietSince = lastEventAt ?? activity.StartedAt;
         var quiet = now - quietSince >= warnAfter;
 
-        string[] problems =
+        string[] descriptions =
         [
-            .. quiet ? [$"No event from ServiceControl since {quietSince:u}. Check that ServiceControl has EnableExternalIntegrationsPublishing set to true, and that Hikyaku subscribes on the same transport."] : Array.Empty<string>(),
             .. reachable == false ? [$"ServiceControl doesn't answer at {url}."] : Array.Empty<string>(),
+            .. quiet ? [$"No event from ServiceControl since {quietSince:u}. That's expected if nothing failed and no endpoint or custom check changed. If you expected events, check that ServiceControl has EnableExternalIntegrationsPublishing set to true, and that Hikyaku subscribes on the same transport."] : Array.Empty<string>(),
         ];
 
         return new ServiceControlCheck(
-            problems.Length > 0 ? HealthStatus.Degraded : HealthStatus.Healthy,
-            problems.Length > 0 ? string.Join(" ", problems) : null,
+            reachable == false ? HealthStatus.Degraded : HealthStatus.Healthy,
+            descriptions.Length > 0 ? string.Join(" ", descriptions) : null,
             url,
             lastEventAt,
             lastEvents,
             warnAfter,
-            reachable);
+            reachable,
+            quiet ? quietSince : null);
     }
 
     async Task<DeliveriesCheck> CheckDeliveries(DateTimeOffset now, CancellationToken cancellationToken)

@@ -191,6 +191,11 @@ label {
   color: var(--color-unhealthy);
 }
 
+/* A notice, such as a quiet ServiceControl: worth knowing, not a problem */
+.status-Quiet {
+  color: var(--color-muted);
+}
+
 .app-user {
   display: flex;
   align-items: center;
@@ -390,6 +395,10 @@ tr.fresh td {
 
 .check-Unhealthy {
   border-left-color: var(--color-unhealthy);
+}
+
+.check-Quiet {
+  border-left-color: var(--color-muted);
 }
 
 .checklist ul {
