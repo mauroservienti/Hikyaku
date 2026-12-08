@@ -10,7 +10,7 @@
   <ItemGroup Label="Transports">
     <!-- The versions ServiceControl uses, so the topology matches (docs/design.md section 4.3) -->
     <PackageVersion Include="NServiceBus.RabbitMQ" Version="11.2.2" />
-    <PackageVersion Include="NServiceBus.Transport.SqlServer" Version="9.2.0" />
+    <PackageVersion Include="NServiceBus.Transport.SqlServer" Version="9.3.0" />
     <PackageVersion Include="NServiceBus.Transport.AzureServiceBus" Version="6.6.2" />
     <PackageVersion Include="Azure.Identity" Version="1.21.0" />
     <PackageVersion Include="Testcontainers.ServiceBus" Version="4.17.0" />
