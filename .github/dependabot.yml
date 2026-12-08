@@ -1,5 +1,8 @@
 # Weekly dependency updates. Minor and patch updates are grouped per ecosystem, so each week brings one PR per
 # ecosystem plus one per major update.
+#
+# Hikyaku stays on .NET 10, the LTS release, so major updates of the SDK, the runtime images and the packages that ship
+# with .NET are ignored: moving to the next LTS is a deliberate change, not a dependency bump.
 version: 2
 
 updates:
@@ -7,10 +10,21 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Versioned with .NET: they follow the target framework
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Npgsql.EntityFrameworkCore.PostgreSQL"
+        update-types: ["version-update:semver-major"]
     groups:
-      # NServiceBus and its transports and persistence are released together and tested together
+      # NServiceBus and its transports and persistence are released together and tested together. Dependabot
+      # compares NuGet names in lower case.
       nservicebus:
-        patterns: ["NServiceBus*", "Particular.*"]
+        patterns: ["NServiceBus*", "nservicebus*", "Particular.*", "particular.*"]
         update-types: [minor, patch]
       nuget-minor-and-patch:
         update-types: [minor, patch]
@@ -19,6 +33,13 @@ updates:
     directory: /src/ui
     schedule:
       interval: weekly
+    ignore:
+      # Follows the Node.js version the UI is built with (24, in the Dockerfile and CI)
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # TypeScript 7 drops the JavaScript API vue-tsc uses; move once vue-tsc supports it
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
@@ -27,11 +48,20 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # The .NET SDK and ASP.NET runtime images follow the target framework
+      - dependency-name: "dotnet/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "mcr.microsoft.com/dotnet/*"
+        update-types: ["version-update:semver-major"]
     groups:
       base-images:
         patterns: ["*"]
