@@ -6,7 +6,9 @@ It runs as an NServiceBus endpoint on the same transport as ServiceControl and s
 
 ## Status
 
-Early development: the endpoint runs on the Learning transport (development only), RabbitMQ, Azure Service Bus or SQL Server, configured with the same transport type and connection string as ServiceControl. It receives ServiceControl events, skips re-sent duplicates and delivers them to webhook and Zapier destinations. Destinations and rules are managed in the web UI, or through the configuration API under `/api`; the UI also shows the health report, the delivery log, the error queue and the audit log. See [docs/design.md](docs/design.md) for the design and milestones, and [docs/deployment.md](docs/deployment.md) to run it in a container.
+Beta: 1.0.0 is close, and the [releases](https://github.com/mauroservienti/Hikyaku/releases) are for trying it out. The endpoint runs on RabbitMQ, Azure Service Bus or SQL Server (and the Learning transport, for development), configured with the same transport type and connection string as ServiceControl. It receives ServiceControl events, skips re-sent duplicates and delivers them to webhook and Zapier destinations. Destinations and rules are managed in the web UI, or through the configuration API under `/api`; the UI also shows the health report, the delivery log, the error queue and the audit log. See [docs/deployment.md](docs/deployment.md) to run it, and [docs/design.md](docs/design.md) for the design.
+
+Feedback and bug reports are welcome in the [issues](https://github.com/mauroservienti/Hikyaku/issues). To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Local development
 
@@ -91,3 +93,9 @@ npm test
 - Storage: SQL Server or PostgreSQL, with the NServiceBus outbox.
 - Sign-in: OIDC, reusing the ServiceControl and ServicePulse setup and roles.
 - Destinations: Zapier and generic webhooks, with per-destination rate limits.
+
+## License
+
+Hikyaku is licensed under the [Apache License 2.0](LICENSE).
+
+Hikyaku is an NServiceBus endpoint, and NServiceBus and its transports are licensed by Particular Software under their own terms: running Hikyaku needs an NServiceBus license, like any other endpoint. See [Before you start](docs/deployment.md#before-you-start) in the deployment guide.
