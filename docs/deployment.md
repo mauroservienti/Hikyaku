@@ -8,12 +8,29 @@ Hikyaku runs as one container next to a ServiceControl Error instance. It uses t
 - **The transport settings.** Copy `TransportType` and the connection string from the ServiceControl Error instance. Hikyaku understands the same values and ServiceControl's own connection string options. Supported: `RabbitMQ.*`, `SQLServer` and `NetStandardAzureServiceBus`.
 - **A database.** PostgreSQL or SQL Server. The database must exist; Hikyaku creates its schema (`hikyaku` by default) and tables in it. On the SQL Server transport it can be the transport's database.
 - **Sign-in.** By default Hikyaku reads the identity provider from ServiceControl, so `HIKYAKU_SERVICECONTROL_URL` must point at the Error instance, and ServiceControl must have authentication enabled. See design section 5.2 for the alternatives.
-- **Hikyaku's URLs at the identity provider.** The UI signs in as ServicePulse's client, so add these URLs to ServicePulse's app registration, next to ServicePulse's own. Without them, the first sign-in fails with a redirect URI mismatch:
-  - redirect URIs: `https://hikyaku.example.com/signin-callback` and `https://hikyaku.example.com/silent-renew`;
-  - post-logout redirect URI: `https://hikyaku.example.com/`.
-
-  Use the address users type, as the reverse proxy serves it. With Hikyaku's own client (design section 5.2, mode B), register the same URIs on that client instead.
+- **Hikyaku at the identity provider.** The UI signs in as ServicePulse's client, so ServicePulse's app registration must accept Hikyaku's URLs. See [Registering Hikyaku at the identity provider](#registering-hikyaku-at-the-identity-provider).
 - **An NServiceBus license.** Hikyaku is an NServiceBus endpoint. Supply the license as the `PARTICULARSOFTWARE_LICENSE` environment variable (the license text), or mount the file at `/usr/share/ParticularSoftware/license.xml`. Without one, NServiceBus logs that it runs on a trial license.
+
+## Registering Hikyaku at the identity provider
+
+Hikyaku's UI signs in with the client ID that ServiceControl gives ServicePulse (`Authentication.ServicePulse.ClientId`). Add Hikyaku's URLs to that app registration at the identity provider, next to ServicePulse's own; nothing changes in ServiceControl. With Hikyaku's own client (design section 5.2, mode B), add them to that client instead.
+
+| What | Value |
+| --- | --- |
+| Redirect URIs | `https://hikyaku.example.com/signin-callback` and `https://hikyaku.example.com/silent-renew` |
+| Post-logout redirect URI | `https://hikyaku.example.com/` |
+| Allowed origin (CORS) | `https://hikyaku.example.com` |
+
+Use the address users type, as the reverse proxy serves it. Without the redirect URIs, the first sign-in fails with a redirect URI mismatch. Without the allowed origin, the provider accepts the sign-in, but the browser can't exchange the code for a token, and the UI fails to start.
+
+Where to add them:
+
+| Identity provider | Redirect URIs | Post-logout redirect URI | Allowed origin |
+| --- | --- | --- | --- |
+| Microsoft Entra ID | **Authentication** > **Single-page application** redirect URIs | Add it as a redirect URI too: Entra only accepts post-logout redirects that are registered redirect URIs | Not needed: Entra allows the origins of single-page application redirect URIs |
+| Keycloak | Client > **Valid redirect URIs** | **Valid post logout redirect URIs** | **Web origins** |
+| Okta | App integration > **Sign-in redirect URIs** | **Sign-out redirect URIs** | **Security** > **API** > **Trusted Origins**, with CORS enabled |
+| Auth0 | Application > **Allowed Callback URLs** | **Allowed Logout URLs** | **Allowed Web Origins** |
 
 ## The image
 
