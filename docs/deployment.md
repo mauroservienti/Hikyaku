@@ -34,10 +34,24 @@ Where to add them:
 
 ## The image
 
-Build it from the repository root:
+Each [release](https://github.com/mauroservienti/Hikyaku/releases) publishes the image to the GitHub Container Registry, for `linux/amd64` and `linux/arm64`:
 
 ```shell
-docker build -t hikyaku --build-arg VERSION=1.0.0 .
+docker pull ghcr.io/mauroservienti/hikyaku:1.0.0-beta.1
+```
+
+| Tag | Points to |
+| --- | --- |
+| `1.0.0`, `1.0.0-beta.1`, ... | That release |
+| `1.0`, `1` | The newest stable release of that line |
+| `latest` | The newest stable release. Pre-releases don't move it |
+
+Pin a version: `--setup` has to run when the version changes (see [Upgrading](#upgrading)), so the image shouldn't change under a running deployment. Each image has a provenance attestation and an SBOM.
+
+To build it yourself, from the repository root:
+
+```shell
+docker build -t hikyaku --build-arg VERSION=1.0.0-local .
 ```
 
 The image:
@@ -145,11 +159,11 @@ mkdir secrets                     # then create the files secrets.example lists
 docker compose up -d
 ```
 
-`HIKYAKU_IMAGE` in `.env` names the image to run.
+`HIKYAKU_IMAGE` in `.env` names the image to run, and pins its version.
 
 ## Upgrading
 
-Stop Hikyaku, start the new image with `--setup` (the examples do this on every start), then start it normally. Setup applies new schema scripts; until it runs, the health report says scripts are pending.
+Stop Hikyaku, start the new image with `--setup` (the examples do this on every start), then start it normally. With the compose examples, change the version in `HIKYAKU_IMAGE` and run `docker compose up -d`. Setup applies new schema scripts; until it runs, the health report says scripts are pending.
 
 ## Running one instance
 

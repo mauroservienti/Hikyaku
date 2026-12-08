@@ -26,7 +26,7 @@ services:
   # Creates the queues, the topology and the database tables, then exits, before every start. It connects with the
   # setup-* secrets; the hikyaku service with restricted ones (docs/deployment.md, "Setup and runtime credentials").
   hikyaku-setup:
-    image: ${HIKYAKU_IMAGE:-hikyaku:latest}
+    image: ${HIKYAKU_IMAGE:?Set HIKYAKU_IMAGE to the image and version to run}
     command: ["--setup"]
     environment: &hikyaku-environment
       HIKYAKU_TRANSPORTTYPE: NetStandardAzureServiceBus
@@ -49,7 +49,7 @@ services:
         condition: service_healthy
 
   hikyaku:
-    image: ${HIKYAKU_IMAGE:-hikyaku:latest}
+    image: ${HIKYAKU_IMAGE:?Set HIKYAKU_IMAGE to the image and version to run}
     restart: unless-stopped
     environment: *hikyaku-environment
     secrets: [transport, database]
