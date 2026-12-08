@@ -8,6 +8,11 @@ Hikyaku runs as one container next to a ServiceControl Error instance. It uses t
 - **The transport settings.** Copy `TransportType` and the connection string from the ServiceControl Error instance. Hikyaku understands the same values and ServiceControl's own connection string options. Supported: `RabbitMQ.*`, `SQLServer` and `NetStandardAzureServiceBus`.
 - **A database.** PostgreSQL or SQL Server. The database must exist; Hikyaku creates its schema (`hikyaku` by default) and tables in it. On the SQL Server transport it can be the transport's database.
 - **Sign-in.** By default Hikyaku reads the identity provider from ServiceControl, so `HIKYAKU_SERVICECONTROL_URL` must point at the Error instance, and ServiceControl must have authentication enabled. See design section 5.2 for the alternatives.
+- **Hikyaku's URLs at the identity provider.** The UI signs in as ServicePulse's client, so add these URLs to ServicePulse's app registration, next to ServicePulse's own. Without them, the first sign-in fails with a redirect URI mismatch:
+  - redirect URIs: `https://hikyaku.example.com/signin-callback` and `https://hikyaku.example.com/silent-renew`;
+  - post-logout redirect URI: `https://hikyaku.example.com/`.
+
+  Use the address users type, as the reverse proxy serves it. With Hikyaku's own client (design section 5.2, mode B), register the same URIs on that client instead.
 - **An NServiceBus license.** Hikyaku is an NServiceBus endpoint. Supply the license as the `PARTICULARSOFTWARE_LICENSE` environment variable (the license text), or mount the file at `/usr/share/ParticularSoftware/license.xml`. Without one, NServiceBus logs that it runs on a trial license.
 
 ## The image
