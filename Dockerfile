@@ -2,14 +2,14 @@
 # Hikyaku's container image, see docs/design.md section 9 and docs/deployment.md.
 # Build from the repository root: docker build -t hikyaku .
 
-FROM node:24-alpine AS ui
+FROM node:26-alpine AS ui
 WORKDIR /src/ui
 COPY src/ui/package.json src/ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY src/ui/ ./
 RUN npm run build
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG VERSION=0.0.0-local
 WORKDIR /src
 # global.json pins the SDK for development; the image's SDK is used here
@@ -24,7 +24,7 @@ COPY --from=ui /src/ui/dist src/ui/dist
 RUN dotnet publish src/Hikyaku/Hikyaku.csproj --no-restore -c Release -o /app -p:SkipUiBuild=true -p:Version=$VERSION
 
 # The default ASP.NET image includes ICU, which Microsoft.Data.SqlClient needs
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 COPY --from=build /app ./
 
