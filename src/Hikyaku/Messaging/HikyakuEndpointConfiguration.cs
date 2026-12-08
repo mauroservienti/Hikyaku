@@ -1,4 +1,5 @@
 using Hikyaku.Configuration;
+using Hikyaku.Health;
 using Hikyaku.Storage;
 using Hikyaku.Transports;
 using NServiceBus.Faults;
@@ -15,7 +16,9 @@ static class HikyakuEndpointConfiguration
     public const string ContractsNamespace = "ServiceControl.Contracts";
 
     /// <param name="onSentToErrorQueue">Records messages moved to the error queue, see docs/design.md section 3.6.</param>
-    public static EndpointConfiguration Create(HikyakuSettings settings, StorageConnectionFactory storage, Func<FailedMessage, CancellationToken, Task>? onSentToErrorQueue = null)
+    /// <param name="activity">Records when messages are received, for the health report (section 7.1).</param>
+    /// <param name="setupOnly">For <c>--setup</c>, which creates the queues without starting the endpoint.</param>
+    public static EndpointConfiguration Create(HikyakuSettings settings, StorageConnectionFactory storage, Func<FailedMessage, CancellationToken, Task>? onSentToErrorQueue = null, ProcessingActivity? activity = null, bool setupOnly = false)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(storage);
@@ -24,8 +27,14 @@ static class HikyakuEndpointConfiguration
 
         var endpointConfiguration = new EndpointConfiguration(settings.EndpointName);
 
-        var transport = TransportFactory.Create(new TransportOptions(settings.TransportType, settings.ConnectionString, settings.IncludeLearningTransport));
+        var transport = TransportFactory.Create(settings.TransportOptions());
         transport.TransportTransactionMode = TransportTransactionMode.ReceiveOnly; // required by the outbox
+        if (setupOnly && transport is RabbitMQTransport rabbitMQ)
+        {
+            // The transport checks the input queue's delivery limit before the installers create the queue, so
+            // --setup would fail on a new broker. Normal runs still check it.
+            rabbitMQ.ValidateDeliveryLimits = false;
+        }
         endpointConfiguration.UseTransport(transport);
 
         // ServiceControl publishes its integration events as JSON, and they don't implement IEvent
@@ -41,6 +50,19 @@ static class HikyakuEndpointConfiguration
         }
         endpointConfiguration.LimitMessageProcessingConcurrencyTo(settings.MaximumConcurrencyLevel);
         // No auditing: processing these events must not show up in ServiceControl audit data
+
+        if (activity is not null)
+        {
+            endpointConfiguration.Pipeline.Register(new ProcessingActivityBehavior(activity), "Records when messages are received, for the health report");
+
+            // NServiceBus logs critical errors and keeps retrying, which is what Hikyaku wants. Recording them lets the
+            // health report show a transport that went away after startup, see docs/design.md section 7.1.
+            endpointConfiguration.DefineCriticalErrorAction((context, _) =>
+            {
+                activity.CriticalError(context.Error);
+                return Task.CompletedTask;
+            });
+        }
 
         var persistence = endpointConfiguration.UsePersistence<SqlPersistence>();
         if (storage.Engine == DatabaseEngine.PostgreSQL)

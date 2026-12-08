@@ -30,12 +30,11 @@ public class TransportFactoryTests
     }
 
     [Test]
-    public void Reports_planned_transports_as_not_supported_yet()
+    public void Warns_about_the_learning_transport()
     {
-        var exception = Assert.Throws<TransportConfigurationException>(() =>
-            TransportFactory.Create(new TransportOptions("RabbitMQ.QuorumConventionalRouting", "host=rabbit", false)));
+        var warnings = TransportFactory.Warnings(new TransportOptions("LearningTransport", "/tmp/lt", IncludeLearningTransport: true));
 
-        Assert.That(exception.Message, Does.Contain("not supported yet"));
+        Assert.That(warnings.Single(), Does.Contain("development only"));
     }
 
     [Test]

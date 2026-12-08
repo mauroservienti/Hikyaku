@@ -31,6 +31,23 @@ public class SchemaInstallerTests(DatabaseEngine engine)
     }
 
     [Test]
+    public async Task Reports_every_script_pending_before_setup_and_none_after()
+    {
+        var schema = TestDatabases.NewSchema();
+        await using var storage = TestDatabases.Storage(engine);
+
+        var before = await SchemaInstaller.Pending(storage, schema, commandTimeout: 30);
+        await SchemaInstaller.Install(storage, schema, commandTimeout: 30);
+        var after = await SchemaInstaller.Pending(storage, schema, commandTimeout: 30);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(before, Is.EqualTo(SchemaInstaller.Scripts(engine).Select(script => script.Name)));
+            Assert.That(after, Is.Empty);
+        }
+    }
+
+    [Test]
     public void Scripts_are_numbered_without_gaps()
     {
         var versions = SchemaInstaller.Scripts(engine).Select(script => script.Version).ToArray();

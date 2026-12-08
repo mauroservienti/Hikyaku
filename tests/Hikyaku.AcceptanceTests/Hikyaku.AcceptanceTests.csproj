@@ -17,6 +17,7 @@
     <ProjectReference Include="..\..\src\Hikyaku\Hikyaku.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\Hikyaku.Delivery\Hikyaku.Delivery.csproj" />
     <ProjectReference Include="..\..\src\Hikyaku.Storage\Hikyaku.Storage.csproj" />
+    <ProjectReference Include="..\..\src\Hikyaku.Transports\Hikyaku.Transports.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -35,6 +36,8 @@
     <PackageReference Include="ServiceControl.Contracts" />
     <PackageReference Include="Testcontainers.MsSql" />
     <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Testcontainers.RabbitMq" />
+    <PackageReference Include="Testcontainers.ServiceBus" />
   </ItemGroup>
 
 </Project>

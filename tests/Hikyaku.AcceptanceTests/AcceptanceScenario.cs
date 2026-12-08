@@ -6,12 +6,26 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Hikyaku.Transports;
 
 namespace Hikyaku.AcceptanceTests;
 
+/// <summary>The transport a scenario runs on, as ServiceControl would.</summary>
+enum TestTransport
+{
+    Learning,
+    /// <summary>Quorum queues, conventional routing, on the <see cref="TestBroker"/> container.</summary>
+    RabbitMQ,
+    /// <summary>On the SQL Server test database, with the scenario's own queue schema.</summary>
+    SQLServer,
+    /// <summary>One topic per event, on the <see cref="TestServiceBus"/> emulator.</summary>
+    AzureServiceBus,
+}
+
 /// <summary>
-/// Everything one test needs: its own database schema on the given engine, Learning transport folder and key ring, a stub receiver,
-/// a running Hikyaku process, and a ServiceControl stand-in that publishes events to it.
+/// Everything one test needs: its own database schema on the given engine, transport (a Learning transport folder or a
+/// RabbitMQ virtual host) and key ring, a stub receiver, a running Hikyaku process, and a ServiceControl stand-in that
+/// publishes events to it.
 /// </summary>
 sealed class AcceptanceScenario : IAsyncDisposable
 {
@@ -19,14 +33,18 @@ sealed class AcceptanceScenario : IAsyncDisposable
 
     readonly string directory = Path.Combine(Path.GetTempPath(), "hikyaku-acceptance", Guid.NewGuid().ToString("N"));
     readonly DatabaseEngine engine;
+    readonly TestTransport transport;
     readonly string schema = TestDatabases.NewSchema();
     readonly StorageConnectionFactory storage;
     HttpClient? api;
     IHost? serviceControl;
+    string? connectionString;
+    Dictionary<string, string> environment = [];
 
-    AcceptanceScenario(DatabaseEngine engine)
+    AcceptanceScenario(DatabaseEngine engine, TestTransport transport)
     {
         this.engine = engine;
+        this.transport = transport;
         storage = TestDatabases.Storage(engine);
     }
 
@@ -36,15 +54,23 @@ sealed class AcceptanceScenario : IAsyncDisposable
 
     string TransportDirectory => Path.Combine(directory, "transport");
 
+    string TransportType => transport switch
+    {
+        TestTransport.RabbitMQ => TransportFactory.RabbitMQQuorumConventionalRouting,
+        TestTransport.SQLServer => TransportFactory.SQLServer,
+        TestTransport.AzureServiceBus => TransportFactory.AzureServiceBus,
+        _ => TransportFactory.LearningTransport,
+    };
+
     string KeysDirectory => Path.Combine(directory, "keys");
 
     /// <param name="allowLoopback">
     /// Allows deliveries to the stub receiver. Without it, the SSRF guard blocks them, as it does in production.
     /// HTTP is always allowed, because the stub receiver doesn't use TLS.
     /// </param>
-    public static async Task<AcceptanceScenario> Start(DatabaseEngine engine, bool allowLoopback = true)
+    public static async Task<AcceptanceScenario> Start(DatabaseEngine engine, bool allowLoopback = true, TestTransport transport = TestTransport.Learning)
     {
-        var scenario = new AcceptanceScenario(engine);
+        var scenario = new AcceptanceScenario(engine, transport);
         try
         {
             await scenario.Initialize(allowLoopback);
@@ -64,11 +90,19 @@ sealed class AcceptanceScenario : IAsyncDisposable
 
         Receiver = await StubReceiver.Start();
 
+        connectionString = transport switch
+        {
+            TestTransport.RabbitMQ => await TestBroker.NewVirtualHost(),
+            TestTransport.SQLServer => await TestDatabases.NewQueueSchema(),
+            TestTransport.AzureServiceBus => await TestServiceBus.NewHierarchyNamespace(),
+            _ => TransportDirectory,
+        };
+
         var environment = new Dictionary<string, string>
         {
-            ["HIKYAKU_TRANSPORTTYPE"] = "LearningTransport",
+            ["HIKYAKU_TRANSPORTTYPE"] = TransportType,
             ["HIKYAKU_INCLUDELEARNINGTRANSPORT"] = "true",
-            ["HIKYAKU_CONNECTIONSTRING"] = TransportDirectory,
+            ["HIKYAKU_CONNECTIONSTRING"] = connectionString,
             ["HIKYAKU_STORAGETYPE"] = engine.ToString(),
             ["HIKYAKU_DATABASE_CONNECTIONSTRING"] = TestDatabases.ConnectionString(engine),
             ["HIKYAKU_DATABASE_SCHEMA"] = schema,
@@ -84,6 +118,7 @@ sealed class AcceptanceScenario : IAsyncDisposable
             environment["HIKYAKU_OUTBOUND_ALLOWEDNETWORKS_0"] = "127.0.0.1/32";
         }
 
+        this.environment = environment;
         Hikyaku = await HikyakuProcess.Start(environment);
         api = new HttpClient { BaseAddress = Hikyaku.Url };
     }
@@ -136,6 +171,16 @@ sealed class AcceptanceScenario : IAsyncDisposable
         return json.RootElement.Clone();
     }
 
+    /// <summary>The transport connection string Hikyaku uses.</summary>
+    public string ConnectionString => connectionString!;
+
+    /// <summary>Stops Hikyaku, then runs it with <c>--unsubscribe</c> and the same settings.</summary>
+    public async Task<(int ExitCode, string Output)> Unsubscribe()
+    {
+        await Hikyaku.DisposeAsync();
+        return await HikyakuProcess.Unsubscribe(environment);
+    }
+
     /// <summary>Publishes the events as ServiceControl does: JSON, from its endpoint, on the shared transport.</summary>
     public async Task Publish(params object[] events)
     {
@@ -151,7 +196,10 @@ sealed class AcceptanceScenario : IAsyncDisposable
     async Task<IHost> StartServiceControl()
     {
         var endpointConfiguration = new EndpointConfiguration("Particular.ServiceControl");
-        endpointConfiguration.UseTransport(new LearningTransport { StorageDirectory = TransportDirectory });
+        // ServiceControl applies the same connection string options as Hikyaku, such as ManagementApiUrl or Queue Schema
+        endpointConfiguration.UseTransport(transport == TestTransport.Learning
+            ? new LearningTransport { StorageDirectory = TransportDirectory }
+            : TransportFactory.Create(new TransportOptions(TransportType, connectionString, IncludeLearningTransport: false)));
         endpointConfiguration.UseSerialization<SystemJsonSerializer>();
         endpointConfiguration.Conventions().DefiningEventsAs(type => type.Namespace?.StartsWith("ServiceControl.Contracts", StringComparison.Ordinal) ?? false);
         endpointConfiguration.SendOnly();
@@ -199,6 +247,11 @@ sealed class AcceptanceScenario : IAsyncDisposable
     /// </summary>
     public async Task WaitUntilIdle()
     {
+        if (transport != TestTransport.Learning)
+        {
+            throw new NotSupportedException("WaitUntilIdle reads the Learning transport's folders.");
+        }
+
         var queue = Path.Combine(TransportDirectory, "Hikyaku");
         if (!Directory.Exists(queue))
         {

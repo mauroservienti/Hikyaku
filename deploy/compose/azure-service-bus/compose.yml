@@ -1,0 +1,80 @@
+# Hikyaku next to a ServiceControl Error instance that runs on Azure Service Bus, with its own PostgreSQL database.
+# See docs/deployment.md. Copy .env.example to .env, fill it in, then:
+#   docker compose up -d
+#
+# secrets/transport holds ServiceControl's connection string: a shared access connection string, or the namespace's
+# fully qualified name (hikyaku.servicebus.windows.net) to sign in with an Azure identity through the AZURE_*
+# variables. If ServiceControl uses a custom topology, put the same JSON in HIKYAKU_TRANSPORT_ASBS_TOPOLOGY.
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: hikyaku
+      POSTGRES_USER: hikyaku
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
+    secrets: [postgres-password, app-database-password]
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      # Creates the schema and the restricted hikyaku_app login, once
+      - ./postgres-init.sh:/docker-entrypoint-initdb.d/hikyaku.sh:ro
+    healthcheck:
+      test: pg_isready -U hikyaku -d hikyaku
+      interval: 5s
+      retries: 20
+
+  # Creates the queues, the topology and the database tables, then exits, before every start. It connects with the
+  # setup-* secrets; the hikyaku service with restricted ones (docs/deployment.md, "Setup and runtime credentials").
+  hikyaku-setup:
+    image: ${HIKYAKU_IMAGE:-hikyaku:latest}
+    command: ["--setup"]
+    environment: &hikyaku-environment
+      HIKYAKU_TRANSPORTTYPE: NetStandardAzureServiceBus
+      HIKYAKU_CONNECTIONSTRING_FILE: /run/secrets/transport
+      HIKYAKU_TRANSPORT_ASBS_TOPOLOGY: ${ASBS_TOPOLOGY:-}
+      HIKYAKU_STORAGETYPE: PostgreSQL
+      HIKYAKU_DATABASE_CONNECTIONSTRING_FILE: /run/secrets/database
+      HIKYAKU_SERVICECONTROL_URL: ${SERVICECONTROL_URL:?Set SERVICECONTROL_URL to the ServiceControl Error instance}
+      HIKYAKU_SERVICEPULSEURL: ${SERVICEPULSE_URL:-}
+      HIKYAKU_AUTHENTICATION_ROLEBASEDAUTHORIZATIONENABLED: "true"
+      HIKYAKU_FORWARDEDHEADERS_KNOWNNETWORKS: ${PROXY_NETWORK:-172.16.0.0/12}
+    secrets:
+      # Mounted under the names the shared environment reads
+      - source: setup-transport
+        target: transport
+      - source: setup-database
+        target: database
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  hikyaku:
+    image: ${HIKYAKU_IMAGE:-hikyaku:latest}
+    restart: unless-stopped
+    environment: *hikyaku-environment
+    secrets: [transport, database]
+    volumes:
+      - hikyaku-keys:/keys
+    ports:
+      - "${HIKYAKU_PORT:-8080}:8080"
+    depends_on:
+      hikyaku-setup:
+        condition: service_completed_successfully
+
+secrets:
+  postgres-password:
+    file: ./secrets/postgres-password
+  app-database-password:
+    file: ./secrets/app-database-password
+  setup-transport:
+    file: ./secrets/setup-transport
+  setup-database:
+    file: ./secrets/setup-database
+  transport:
+    file: ./secrets/transport
+  database:
+    file: ./secrets/database
+
+volumes:
+  postgres-data:
+  hikyaku-keys:

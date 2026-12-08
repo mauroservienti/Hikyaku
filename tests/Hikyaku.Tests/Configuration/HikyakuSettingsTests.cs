@@ -41,6 +41,9 @@ public class HikyakuSettingsTests
             Assert.That(settings.Authentication.SubjectNameClaim, Is.EqualTo("preferred_username"));
             Assert.That(settings.AuditLog.Retention, Is.EqualTo(TimeSpan.FromDays(365)));
             Assert.That(settings.AuditLog.CleanupEnabled, Is.True);
+            Assert.That(settings.SubjectState.Retention, Is.EqualTo(TimeSpan.FromDays(45)));
+            Assert.That(settings.DeliveryLog.Retention, Is.EqualTo(TimeSpan.FromDays(30)));
+            Assert.That(settings.Cleanup.Interval, Is.EqualTo(TimeSpan.FromHours(1)));
         }
     }
 
@@ -58,6 +61,9 @@ public class HikyakuSettingsTests
 
     [TestCase("Hikyaku:MaximumConcurrencyLevel", "0")]
     [TestCase("Hikyaku:AuditLog:Retention", "00:30:00")]
+    [TestCase("Hikyaku:SubjectState:Retention", "00:30:00")]
+    [TestCase("Hikyaku:DeliveryLog:Retention", "00:30:00")]
+    [TestCase("Hikyaku:Cleanup:Interval", "00:00:10")]
     public void Rejects_out_of_range_values(string key, string value)
     {
         var values = new Dictionary<string, string?>(Minimal) { [key] = value };

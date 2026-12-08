@@ -337,6 +337,7 @@ All settings can be supplied as environment variables (`HIKYAKU_` prefix, `_` se
 | `EndpointName` | `HIKYAKU_ENDPOINTNAME` | `Hikyaku` | Input queue name. Change it to run several Hikyaku instances on one broker |
 | `ErrorQueue` | `HIKYAKU_ERRORQUEUE` | `hikyaku.error` | Must not be a ServiceControl error queue, see the guard below |
 | `ServiceControlErrorQueue` | `HIKYAKU_SERVICECONTROLERRORQUEUE` | `error` | Fallback for the guard when `ServiceControl.Url` isn't set or can't be reached |
+| `Transport.ASBS.Topology` | `HIKYAKU_TRANSPORT_ASBS_TOPOLOGY` | none | Azure Service Bus only: ServiceControl's custom topology JSON, see 4.4 |
 | `MaximumConcurrencyLevel` | `HIKYAKU_MAXIMUMCONCURRENCYLEVEL` | `4` | |
 | `Health.NoEventsWarningAfter` | `HIKYAKU_HEALTH_NOEVENTSWARNINGAFTER` | `1.00:00:00` | See 7.1 |
 | `Health.ConsecutiveFailuresWarning` | `HIKYAKU_HEALTH_CONSECUTIVEFAILURESWARNING` | `5` | See 7.1 |
@@ -402,17 +403,18 @@ Compiling the files in via a git submodule pinned to a ServiceControl release is
 
 #### RabbitMQ
 
-- Supported ServiceControl options: `UseExternalAuthMechanism`, `DisableRemoteCertificateValidation` (logs a warning), `ManagementApiUrl`, `ManagementApiUserName`, `ManagementApiPassword`, `ValidateDeliveryLimits`.
+- Supported ServiceControl options: `UseExternalAuthMechanism`, `DisableRemoteCertificateValidation` (logs a warning), `ManagementApiUrl`, `ManagementApiUserName`, `ManagementApiPassword`, `ValidateDeliveryLimits`. They're read as ServiceControl reads them: a missing or unparsable flag counts as `false`, except `ValidateDeliveryLimits`, which defaults to `true`. An `amqp://` or `amqps://` URI carries no options. Without `ManagementApiUrl`, the transport infers the management API from the broker address.
+- ServiceControl's older type names and the retired `RabbitMQ.ConventionalRouting` and `RabbitMQ.DirectRouting` values are accepted and mapped to the classic-queue types, as ServiceControl migrates them.
 - Exchanges and queues are durable, as ServiceControl requires.
-- Setup mode creates the delayed-delivery infrastructure that retries depend on.
+- Unlike ServiceControl, which turns it off, delayed delivery stays on: Hikyaku's retries need it. Setup mode creates its infrastructure.
 
 #### Azure Service Bus
 
 - The topology must match ServiceControl's:
   - **Topic-per-event (default from ServiceControl 6.4).** Events are published to topics named after the event type, e.g. `servicecontrol.contracts.messagefailed`. Hikyaku subscribes to those topics.
-  - **Single topic.** If ServiceControl uses a `TopicName=` option, Hikyaku must use the same value.
+  - **Single topic.** If ServiceControl uses a `TopicName=` option, Hikyaku must use the same value. ServiceControl then publishes every event to that topic, through the transport's migration topology, so Hikyaku subscribes to all of its events there.
   - **Custom topology.** If ServiceControl uses a custom mapping (`ServiceControl_Transport_ASBS_Topology`), the same JSON goes in `HIKYAKU_TRANSPORT_ASBS_TOPOLOGY`.
-- Supported ServiceControl options: `TopicName`, `TransportType=AmqpWebSockets`, `EnablePartitioning`, `HierarchyNamespace`.
+- Supported ServiceControl options: `TopicName`, `TransportType=AmqpWebSockets`, `EnablePartitioning`, `HierarchyNamespace`. `QueueLengthQueryDelayInterval` is accepted and ignored. Connection strings ServiceControl refuses are refused with the same rules: `sb://` or a trailing `/` on a bare namespace, `ClientId` without managed identity, and a missing `Endpoint`.
 - **Managed identity**, as in ServiceControl:
   - a bare fully-qualified namespace uses `DefaultAzureCredential`; this also covers certificate auth through the `AZURE_*` environment variables;
   - `Authentication=Managed Identity` (with optional `ClientId=`) uses `ManagedIdentityCredential`.
@@ -421,8 +423,9 @@ Compiling the files in via a git submodule pinned to a ServiceControl release is
 
 #### SQL Server
 
-- Supported ServiceControl options: `Queue Schema` (applies to Hikyaku's own queues), `Subscriptions Table=<table>[@schema[@catalog]]`.
-- Setup mode creates the input queue, error queue and delayed-delivery table.
+- Supported ServiceControl options: `Queue Schema` (applies to Hikyaku's own queues, and to the subscription table unless `Subscriptions Table` names a schema), `Subscriptions Table=<table>[@schema[@catalog]]`, parsed as the transport parses addresses, with brackets for names containing `@`. ServiceControl's `QueueLengthQueryDelayInterval` and `QueueLengthQueryMaxDelayInterval` are removed and ignored, so a connection string copied from ServiceControl works as-is.
+- ServiceControl's older type names for SQL Server are accepted.
+- Setup mode creates the input queue, error queue and delayed-delivery table. Unlike ServiceControl, delayed delivery stays on: Hikyaku's retries need it. The schema in `Queue Schema` must already exist.
 - Least privilege at runtime: read and write on Hikyaku's own queue tables, and read and write on the subscription table. No rights on ServiceControl's tables: ServiceControl writes the events into Hikyaku's input table.
 - The storage database (4.7) can be the transport database. The transport still runs in `ReceiveOnly` mode with the outbox, as on the other transports, so there is one code path.
 
@@ -456,7 +459,7 @@ The API's configuration writes (destinations, rules, audit log) don't involve me
 
 ### 4.6 Decommissioning
 
-`hikyaku --unsubscribe` unsubscribes from every contract event and exits. On native publish/subscribe transports, this removes the subscriptions and bindings, so events stop piling up in a queue nobody reads.
+`hikyaku --unsubscribe` unsubscribes from every contract event and exits. On native publish/subscribe transports, this removes the subscriptions and bindings, so events stop piling up in a queue nobody reads. Run it with the same settings as a normal run. It uses the transport's subscription manager directly, because a send-only endpoint can't unsubscribe and a receiving one would process the queue. It never touches the database, and leaves the messages already in the queue: delete the queue, the error queue and the database afterwards.
 
 ### 4.7 Storage
 
@@ -472,6 +475,7 @@ The outbox needs an NServiceBus persistence. SQL Persistence doesn't support SQL
 | `SubjectState.Retention` | `HIKYAKU_SUBJECTSTATE_RETENTION` | `45.00:00:00` | Failed-message rows only, see 3.3 |
 | `DeliveryLog.Retention` | `HIKYAKU_DELIVERYLOG_RETENTION` | `30.00:00:00` | |
 | `AuditLog.Retention` | `HIKYAKU_AUDITLOG_RETENTION` | `365.00:00:00` | |
+| `AuditLog.CleanupEnabled` | `HIKYAKU_AUDITLOG_CLEANUPENABLED` | `true` | See 5.7 |
 | `Cleanup.Interval` | `HIKYAKU_CLEANUP_INTERVAL` | `01:00:00` | How often expired rows are removed |
 
 Notes:
@@ -514,9 +518,10 @@ Hikyaku supports two modes:
   - `authority` + `audience` to validate incoming JWTs;
   - `client_id`, `scopes` / `api_scopes`, `authority` to answer the SPA's own `GET /api/auth/configuration`, the same shape ServiceControl returns.
 - The SPA signs in as the **ServicePulse client**, so admins only add Hikyaku's URLs to the existing ServicePulse app registration:
-  - Redirect URI: `https://hikyaku.example.com/`
+  - Redirect URI: `https://hikyaku.example.com/signin-callback`
+  - Silent renew URI: `https://hikyaku.example.com/silent-renew`, a second redirect URI, used by the hidden frame that renews tokens
   - Post-logout redirect URI: `https://hikyaku.example.com/`
-  - Silent renew URI: `https://hikyaku.example.com/silent-renew.html`
+  - Allowed origin (CORS): `https://hikyaku.example.com`, where the IdP asks for one, since the browser calls the token endpoint from Hikyaku's origin
 - Tokens are issued for the ServiceControl API audience. One sign-in works for both tools, and the same IdP users and roles apply.
 - Safety rules for discovery:
   - The ServiceControl URL must be HTTPS. Plain HTTP is allowed only when `Authentication.RequireHttpsMetadata=false`, which logs a warning.
@@ -530,7 +535,7 @@ Hikyaku supports two modes:
 
 #### Mode B: `Explicit`
 
-Hikyaku has its own app registrations (an API audience such as `api://hikyaku`, plus a SPA client) in the same or a different IdP. The setting names are the same as ServiceControl's:
+Hikyaku has its own app registrations (an API audience such as `api://hikyaku`, plus a SPA client) in the same or a different IdP. The SPA client gets the same redirect URIs as in mode A. The setting names are the same as ServiceControl's:
 
 | Setting | Env var |
 | --- | --- |
@@ -608,13 +613,18 @@ Admins can enter any URL and the server calls it from inside the network, so all
 
 ### 5.7 Config audit log
 
-Every create, update or delete of a destination or rule, and every acknowledgement of an error-queue entry, is recorded with **the user who made the change**: their OIDC subject ID (`sub`, or the configured subject claim) and display name. Each entry also has the timestamp, action, entity, and the changed field names (secret values are never recorded). The log is visible to `admin`, written to the `Hikyaku.Audit` log category as structured JSON, and kept 1 year by default (`AuditLog.Retention`, `HIKYAKU_AUDITLOG_RETENTION`, e.g. `730.00:00:00`). Expired entries are deleted hourly. Teams whose own tools read the `AuditLog` table and decide when entries go can turn this off with `AuditLog.CleanupEnabled=false` (`HIKYAKU_AUDITLOG_CLEANUPENABLED`); Hikyaku then logs a warning at startup and never deletes entries. Exporting alone doesn't need it: the `Hikyaku.Audit` log category already carries every entry.
+Every create, update or delete of a destination or rule, and every acknowledgement of an error-queue entry, is recorded with **the user who made the change**: their OIDC subject ID (`sub`, or the configured subject claim) and display name. Each entry also has the timestamp, action, entity, and the changed field names (secret values are never recorded). The log is visible to `admin`, written to the `Hikyaku.Audit` log category as structured JSON, and kept 1 year by default (`AuditLog.Retention`, `HIKYAKU_AUDITLOG_RETENTION`, e.g. `730.00:00:00`). Expired entries are deleted with the other expired rows (4.7), hourly by default. Teams whose own tools read the `AuditLog` table and decide when entries go can turn this off with `AuditLog.CleanupEnabled=false` (`HIKYAKU_AUDITLOG_CLEANUPENABLED`); Hikyaku then logs a warning at startup and never deletes audit log entries; the other tables are still cleaned up. Exporting alone doesn't need it: the `Hikyaku.Audit` log category already carries every entry.
 
 ### 5.8 HTTP hardening
 
-- **TLS:** Kestrel HTTPS with a certificate, or a reverse proxy. Forwarded-headers settings mirror ServiceControl's (`ForwardedHeaders.Enabled`, `TrustAllProxies`, `KnownProxies`, `KnownNetworks`); production docs recommend `TrustAllProxies=false`.
-- **Headers:** strict CSP (`default-src 'self'`, plus `connect-src` for the IdP), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `frame-ancestors 'none'`, and HSTS when HTTPS is on.
-- **Anonymous endpoints:** only `/health`, `/health/ready`, `/api/auth/configuration` and the SPA static files.
+- **TLS:** Kestrel HTTPS with a certificate, or a reverse proxy. Forwarded-headers settings mirror ServiceControl's names and defaults:
+  - `ForwardedHeaders.Enabled` (`HIKYAKU_FORWARDEDHEADERS_ENABLED`, default `true`) applies `X-Forwarded-For`, `-Proto` and `-Host`;
+  - `ForwardedHeaders.TrustAllProxies` (default `true`) accepts them from any client, and logs a warning;
+  - `ForwardedHeaders.KnownProxies` (IP addresses) and `ForwardedHeaders.KnownNetworks` (CIDR), separated by commas or semicolons, trust only those, and turn `TrustAllProxies` off when set. Unlike ServiceControl, which logs and skips them, an invalid entry stops startup.
+
+  Production docs recommend listing the proxies. The headers matter for HSTS, which is sent only on HTTPS requests, and for the client address in logs.
+- **Headers:** strict CSP (`default-src 'self'`, plus `connect-src` and `frame-src` for the IdP), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `frame-ancestors 'self'`, and HSTS when HTTPS is on. `frame-ancestors` is `'self'` rather than `'none'` because the hidden frame that renews tokens without a refresh token ends on a Hikyaku page.
+- **Anonymous endpoints:** only `/health`, `/health/ready`, `/api/auth/configuration` and the SPA static files. `/api/me` needs a token but no role, so the UI can tell a user without a role what's missing.
 
 ### 5.9 Outbound authenticity
 
@@ -700,6 +710,7 @@ All under `/api`, JSON, bearer auth unless noted.
 | Method & path | Role | Purpose |
 | --- | --- | --- |
 | `GET /auth/configuration` | anonymous | SPA OIDC settings |
+| `GET /me` | any signed-in user | Subject ID, name and the roles Hikyaku derived from the token |
 | `GET /health-report` | reader | Detailed health, see 7.1 |
 | `GET /error-queue`, `POST /error-queue/{id}/acknowledge` | reader / writer | Entries recorded in 3.6 |
 | `GET /destinations`, `GET /destinations/{id}` | reader | Secrets masked |
@@ -709,8 +720,8 @@ All under `/api`, JSON, bearer auth unless noted.
 | `GET /rules?destination=`, `GET /rules/{id}` | reader | |
 | `PUT /rules/{id}` | writer | |
 | `POST /rules`, `DELETE /rules/{id}` | admin | |
-| `GET /deliveries?destination=&outcome=&eventType=&from=&to=` | reader | Paged delivery log |
-| `GET /audit-log?before=&limit=&entityId=` | admin | Config changes, newest first, paged |
+| `GET /deliveries?destination=&outcome=&eventType=&from=&to=&before=&limit=` | reader | Delivery log, newest first, paged |
+| `GET /audit-log?before=&limit=&entityId=&from=&to=` | admin | Config changes, newest first, paged |
 
 Orchestrator probes, anonymous and minimal: `GET /health` (liveness) and `GET /health/ready` (endpoint started, database reachable). They return only a status, so they leak nothing.
 
@@ -721,9 +732,9 @@ Orchestrator probes, anonymous and minimal: `GET /health` (liveness) and `GET /h
 | Area | What's shown | Degraded / Unhealthy when |
 | --- | --- | --- |
 | Instance | Version, uptime, transport type, endpoint name, storage type | |
-| Transport | Connected, input queue, time of the last message received | Unhealthy: the endpoint isn't running or the transport is unreachable |
+| Transport | Input queue, time of the last message received, last critical error | Unhealthy: the endpoint isn't running, or NServiceBus raised a critical error in the last 10 minutes and no message arrived since. Transports raise one when they keep failing to receive, as when the broker goes away. Degraded: an older critical error with no message since |
 | Database | Reachable, round-trip time, schema scripts up to date | Unhealthy: unreachable or scripts pending |
-| ServiceControl | Last event received, per event type; `ServiceControl.Url` reachable; error queue guard result (4.2) | Degraded: no event for `Health.NoEventsWarningAfter` (default 24 hours). Unhealthy: the error queue tripwire fired |
+| ServiceControl | Last event received, per event type; `ServiceControl.Url` reachable; error queue guard result (4.2) | Degraded: ServiceControl doesn't answer over HTTP within 5 seconds (any response counts). Not Unhealthy: Hikyaku keeps delivering, since events come through the transport. Unhealthy: the error queue tripwire fired. No event for `Health.NoEventsWarningAfter` (default 24 hours) is a notice, shown as Quiet, and doesn't change the status: it may be a configuration problem, or a system where nothing failed |
 | Deliveries | Per destination: last success, last failure, consecutive failures, counts by outcome for the last hour and 24 hours, deliveries waiting on throttling (3.5) | Degraded: a destination has `Health.ConsecutiveFailuresWarning` (default 5) consecutive failures |
 | Error queue | Unacknowledged entries in `hikyaku.error` (3.6), with a link to the list | Degraded: any unacknowledged entry |
 | Secrets | Data Protection key ring readable, time until the active key expires | Unhealthy: the key ring can't be read, so no delivery can decrypt its URL |
@@ -742,38 +753,24 @@ Orchestrator probes, anonymous and minimal: `GET /health` (liveness) and `GET /h
   - **Rules.**
   - **Deliveries:** filterable log.
   - **Audit log:** admin only.
+- **Log pages** (Deliveries, Audit log) work like ServicePulse's message list: the filters are in the URL, so a link reproduces the view, and every change runs the query. The time range offers quick ranges (last 15 minutes to last 7 days, today, yesterday), no time filter, or a custom range; relative ranges slide on each query. Deliveries default to the last 24 hours, the audit log to everything. Timestamps show the time alone today, "yesterday" or the weekday in the past week, and how long ago; the full time in local time and UTC is on hover, and a switch, remembered per browser, shows every time in UTC. Auto-refresh (off by default, remembered per browser) highlights the rows that arrived.
 - The UI hides actions the user's role can't perform. The API enforces the same rules independently.
+- **Light and dark themes:** the UI follows the operating system's setting (`prefers-color-scheme`). All colours are CSS variables in `src/ui/src/styles.css`, and each theme keeps text at 4.5:1 contrast or more (WCAG AA). There's no in-app toggle.
 
 ## 9. Deployment
 
-- **Container image:** `hikyaku`, non-root user, port 8080, volume `/keys` (Data Protection key ring). Storage is an external SQL Server or PostgreSQL database (4.7).
+- **Container image:** `hikyaku`, built by the `Dockerfile` at the repository root: the UI in a Node stage, then `dotnet publish` on the .NET SDK, on the default ASP.NET runtime image, which includes ICU for SQL Server. It adds the Kerberos library, which Npgsql and SqlClient load for integrated authentication. It runs as the image's non-root `app` user, listens on port 8080, logs JSON to stdout, and declares the volume `/keys` (Data Protection key ring). Storage is an external SQL Server or PostgreSQL database (4.7). CI builds the image and starts it with RabbitMQ and PostgreSQL on every pull request.
 - **Commands:**
   - default: run.
   - `--setup`: create queues and transport infrastructure, the schema, the outbox table and Hikyaku's tables, then exit. This and `--setup-and-run` are the only modes that need rights to create queues or change the schema.
   - `--setup-and-run`: run setup, then keep running normally, as ServiceControl's option of the same name does. Use it when a separate setup container or job isn't wanted. The trade-off is that the running process keeps the elevated credentials.
   - `--unsubscribe`: decommission, then exit.
-- **Single instance in v1.** The outbox and the rate-limit saga would already work with several instances, since they live in the shared database. The rule cache would not: it's invalidated in-process when the API changes rules, so the other instances wouldn't see the change. Scale-out is v2 and needs cache invalidation across instances, e.g. a version row checked periodically.
+- **Single instance in v1.** The outbox and the rate-limit saga would already work with several instances, since they live in the shared database. The rule cache would not: it's invalidated in-process when the API changes rules, so the other instances wouldn't see the change. The key ring wouldn't either: each instance has its own `/keys` volume, so it can't decrypt destinations saved through another instance. Scale-out is v2 and needs cache invalidation across instances, e.g. a version row checked periodically, and a key ring shared through the database.
 - **Observability:** OpenTelemetry traces and metrics (NServiceBus instrumentation plus `hikyaku.deliveries` counters by outcome and destination type). Logs go to stdout as JSON.
 
-### Example: alongside a ServiceControl container on RabbitMQ
+### Deployment guide and examples
 
-```yaml
-services:
-  hikyaku:
-    image: hikyaku:latest
-    environment:
-      HIKYAKU_TRANSPORTTYPE: RabbitMQ.QuorumConventionalRouting
-      HIKYAKU_CONNECTIONSTRING: host=rabbitmq;username=hikyaku;password=${HIKYAKU_RABBIT_PASSWORD}
-      HIKYAKU_STORAGETYPE: PostgreSQL
-      HIKYAKU_DATABASE_CONNECTIONSTRING: Host=postgres;Database=hikyaku;Username=hikyaku;Password=${HIKYAKU_DB_PASSWORD}
-      HIKYAKU_SERVICECONTROL_URL: https://servicecontrol.example.com:33333
-      HIKYAKU_AUTHENTICATION_ROLEBASEDAUTHORIZATIONENABLED: "true"
-      HIKYAKU_SERVICEPULSEURL: https://servicepulse.example.com
-    volumes:
-      - hikyaku-keys:/keys
-```
-
-Run the same image once with `--setup` before the first start and after each upgrade, using credentials that can create queues and change the schema. Normal runs use the restricted credentials shown above. Alternatively, start it with `--setup-and-run` and the elevated credentials, and skip the separate step.
+[deployment.md](deployment.md) is the operator's guide: prerequisites, commands, secrets through `_FILE` variables, the key ring, the reverse proxy, probes, upgrades and decommissioning. `deploy/compose` has one example per transport (RabbitMQ, SQL Server, Azure Service Bus). Each runs a `hikyaku-setup` service with `--setup` before every start, and Hikyaku once it has completed, reading connection strings from Docker secrets.
 
 ## 10. Solution layout
 
@@ -791,6 +788,8 @@ tests/
   Hikyaku.AcceptanceTests/    Learning transport + PostgreSQL/SQL Server containers + DevPublisher + stub webhook receiver
 docs/
   design.md
+  deployment.md               Operator's guide
+deploy/compose/               Compose examples per transport
 docker-compose.dev.yml        PostgreSQL for local development
 ```
 
@@ -804,7 +803,7 @@ Target: .NET 10 (LTS), the current NServiceBus major supporting it, and the late
 4. **Auth:** OIDC both modes, RBAC, `/api/auth/configuration`.
 5. **UI:** SPA pages.
 6. **Transports:** RabbitMQ, Azure Service Bus, SQL Server, with tests against real brokers in containers (Azure Service Bus through the emulator).
-7. **Packaging:** container image, docs, compose examples.
+7. **Packaging:** container image, docs, compose examples. Done: see section 9 and [deployment.md](deployment.md).
 
 ## 12. Open questions
 

@@ -18,3 +18,38 @@ jobs:
           global-json-file: global.json
       - run: dotnet build Hikyaku.slnx --configuration Release
       - run: dotnet test Hikyaku.slnx --configuration Release --no-build
+
+  ui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/ui
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: src/ui/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --tag hikyaku:ci --build-arg VERSION=0.0.0-ci.${{ github.run_number }} .
+      - name: Start Hikyaku with RabbitMQ and PostgreSQL
+        run: docker compose --file .github/smoke/compose.yml up --detach --wait rabbitmq postgres && docker compose --file .github/smoke/compose.yml up --detach hikyaku
+      - name: Wait until ready
+        run: timeout 120 sh -c 'until curl --fail --silent http://localhost:18080/health/ready; do sleep 2; done'
+      - name: Check the UI and the health report
+        run: |
+          curl --fail --silent http://localhost:18080/ | grep --quiet '<div id="app">'
+          curl --fail --silent http://localhost:18080/api/health-report | grep --quiet '"status":"Healthy"'
+          test "$(docker compose --file .github/smoke/compose.yml exec -T hikyaku id -u)" != "0"
+      - name: Show Hikyaku's logs
+        if: always()
+        run: docker compose --file .github/smoke/compose.yml logs hikyaku

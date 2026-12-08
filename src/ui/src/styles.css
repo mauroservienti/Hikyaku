@@ -1,0 +1,426 @@
+:root {
+  color-scheme: light dark;
+  --color-background: #fff;
+  --color-text: #1b1f24;
+  --color-muted: #59636e;
+  --color-border: #d1d9e0;
+  --color-surface: #f6f8fa;
+  --color-brand: #1f4e79;
+  --color-link: #0b5cad;
+  --color-healthy: #1a7f37;
+  --color-degraded: #9a6700;
+  --color-unhealthy: #cf222e;
+  --color-on-brand: #fff;
+  --radius: 6px;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--color-text);
+  background: var(--color-background);
+}
+
+/* Follows the operating system's setting. Every colour keeps at least 4.5:1 contrast on the background and the surface. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-background: #0d1117;
+    --color-text: #e6edf3;
+    --color-muted: #9198a1;
+    --color-border: #3d444d;
+    --color-surface: #151b23;
+    --color-link: #4493f8;
+    --color-healthy: #3fb950;
+    --color-degraded: #d29922;
+    --color-unhealthy: #f85149;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+a {
+  color: var(--color-link);
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin: 0 0 1rem;
+}
+
+h2 {
+  font-size: 1.15rem;
+  margin: 1.5rem 0 0.5rem;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  padding: 0.75rem 1.5rem;
+  background: var(--color-brand);
+}
+
+.app-header a {
+  color: var(--color-on-brand);
+  text-decoration: none;
+}
+
+.brand {
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.app-nav {
+  display: flex;
+  gap: 1.25rem;
+  flex: 1;
+}
+
+.app-nav a {
+  opacity: 0.8;
+}
+
+.app-nav a.router-link-exact-active {
+  opacity: 1;
+  text-decoration: underline;
+  text-underline-offset: 0.35rem;
+}
+
+.app-main {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: top;
+}
+
+th {
+  font-weight: 600;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+}
+
+button,
+.button {
+  font: inherit;
+  padding: 0.35rem 0.9rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: var(--color-on-brand);
+}
+
+button.danger {
+  color: var(--color-unhealthy);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+input,
+select {
+  font: inherit;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-background);
+  color: var(--color-text);
+}
+
+label {
+  display: block;
+  font-weight: 600;
+  margin: 0.75rem 0 0.25rem;
+}
+
+.muted {
+  color: var(--color-muted);
+}
+
+.error {
+  color: var(--color-unhealthy);
+}
+
+.toolbar {
+  display: flex;
+  gap: 0.75rem;
+  align-items: end;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.toolbar label {
+  margin: 0;
+  font-weight: 400;
+  font-size: 0.85rem;
+}
+
+.status-Healthy {
+  color: var(--color-healthy);
+}
+
+.status-Degraded {
+  color: var(--color-degraded);
+}
+
+.status-Unhealthy {
+  color: var(--color-unhealthy);
+}
+
+/* A notice, such as a quiet ServiceControl: worth knowing, not a problem */
+.status-Quiet {
+  color: var(--color-muted);
+}
+
+.app-user {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--color-on-brand);
+}
+
+.app-user button {
+  padding: 0.2rem 0.6rem;
+}
+
+.page-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.page-title h1 {
+  margin-bottom: 1rem;
+}
+
+a.button {
+  text-decoration: none;
+  color: inherit;
+}
+
+a.button.primary {
+  background: var(--color-brand);
+  color: var(--color-on-brand);
+}
+
+.form {
+  max-width: 40rem;
+}
+
+.form fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.form input:not([type='checkbox']),
+.form select {
+  width: 100%;
+}
+
+label.checkbox {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-weight: 400;
+}
+
+.hint {
+  font-size: 0.85rem;
+  margin: 0.25rem 0 0;
+}
+
+.field-error {
+  font-size: 0.85rem;
+  margin: 0.25rem 0 0;
+}
+
+.header-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.form-actions {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin-top: 1.25rem;
+}
+
+section {
+  margin-top: 2rem;
+}
+
+section button + button {
+  margin-left: 0.5rem;
+}
+
+.checkbox-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.25rem 1rem;
+}
+
+.checkbox-grid label.checkbox {
+  margin: 0;
+}
+
+.results {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+}
+
+.results-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.results-controls label {
+  margin: 0;
+  font-weight: 400;
+}
+
+.results-controls button,
+.results-controls select {
+  padding: 0.15rem 0.5rem;
+  font-size: 0.85rem;
+}
+
+td time {
+  white-space: nowrap;
+}
+
+/* Rows that arrived with a refresh */
+tr.fresh td {
+  animation: arrive 3s ease-out;
+}
+
+@keyframes arrive {
+  from {
+    background: color-mix(in srgb, var(--color-link) 22%, transparent);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  tr.fresh td {
+    animation: none;
+    background: color-mix(in srgb, var(--color-link) 12%, transparent);
+  }
+}
+
+.outcome-Delivered {
+  color: var(--color-healthy);
+}
+
+.outcome-Rejected,
+.outcome-Blocked,
+.outcome-Exhausted {
+  color: var(--color-unhealthy);
+}
+
+.overall {
+  font-size: 1.05rem;
+}
+
+.checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.check {
+  border: 1px solid var(--color-border);
+  border-left-width: 4px;
+  border-radius: var(--radius);
+  padding: 0.6rem 0.8rem;
+}
+
+.check h3 {
+  font-size: 1rem;
+  margin: 0;
+  display: flex;
+  justify-content: space-between;
+}
+
+.check p {
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+}
+
+.check-Healthy {
+  border-left-color: var(--color-healthy);
+}
+
+.check-Degraded {
+  border-left-color: var(--color-degraded);
+}
+
+.check-Unhealthy {
+  border-left-color: var(--color-unhealthy);
+}
+
+.check-Quiet {
+  border-left-color: var(--color-muted);
+}
+
+.checklist ul {
+  list-style: none;
+  padding: 0;
+}
+
+.checklist li {
+  display: flex;
+  gap: 0.6rem;
+  margin-bottom: 0.5rem;
+}
+
+.checklist li.done {
+  color: var(--color-muted);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

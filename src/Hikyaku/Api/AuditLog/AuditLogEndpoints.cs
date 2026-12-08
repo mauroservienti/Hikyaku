@@ -7,21 +7,24 @@ namespace Hikyaku.Api.AuditLog;
 /// <summary><c>/api/audit-log</c>, see docs/design.md sections 5.7 and 7.</summary>
 static class AuditLogEndpoints
 {
-    public const int DefaultLimit = 100;
-    public const int MaximumLimit = 500;
-
     public static void MapAuditLog(this RouteGroupBuilder api) =>
         api.MapGet("/audit-log", List).RequireAuthorization(ApiPolicies.Administer);
 
     /// <summary>The newest entries first, a page at a time.</summary>
     /// <param name="before">Only entries older than this one: the <c>next</c> value of the previous page.</param>
     /// <param name="entityId">Only the changes to this destination or rule.</param>
-    static async Task<Results<Ok<AuditLogPage>, ValidationProblem>> List(long? before, int? limit, string? entityId, ApiDatabase database, CancellationToken cancellationToken)
+    /// <param name="from">Only entries recorded at or after this time.</param>
+    /// <param name="to">Only entries recorded before this time.</param>
+    static async Task<Results<Ok<AuditLogPage>, ValidationProblem>> List(long? before, int? limit, string? entityId, DateTimeOffset? from, DateTimeOffset? to, ApiDatabase database, CancellationToken cancellationToken)
     {
-        var size = limit ?? DefaultLimit;
-        if (size is < 1 or > MaximumLimit)
+        if (!ApiPaging.TrySize(limit, out var size, out var errors))
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["limit"] = [$"The limit must be between 1 and {MaximumLimit}."] });
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        if (from >= to)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["to"] = ["The end of the range must be after its start."] });
         }
 
         var query = database.Context.AuditLog.AsNoTracking();
@@ -35,11 +38,20 @@ static class AuditLogEndpoints
             query = query.Where(e => e.EntityId == entityId);
         }
 
-        // One more than asked, to know whether there's a next page
-        var entries = await query.OrderByDescending(e => e.Id).Take(size + 1).ToListAsync(cancellationToken).ConfigureAwait(false);
-        var page = entries.Take(size).Select(AuditLogEntryResponse.From).ToArray();
+        if (from is { } start)
+        {
+            query = query.Where(e => e.OccurredAt >= start);
+        }
 
-        return TypedResults.Ok(new AuditLogPage(page, entries.Count > size ? page[^1].Id : null));
+        if (to is { } end)
+        {
+            query = query.Where(e => e.OccurredAt < end);
+        }
+
+        var entries = await query.OrderByDescending(e => e.Id).Take(size + 1).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var (page, next) = ApiPaging.Split(entries, size, e => e.Id);
+
+        return TypedResults.Ok(new AuditLogPage([.. page.Select(AuditLogEntryResponse.From)], next));
     }
 }
 

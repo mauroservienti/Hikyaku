@@ -19,6 +19,9 @@ public sealed class HikyakuSettings : IValidatableObject
 
     public bool IncludeLearningTransport { get; set; }
 
+    /// <summary>Transport-specific settings that don't fit in the connection string, see docs/design.md section 4.4.</summary>
+    public TransportSpecificSettings Transport { get; set; } = new();
+
     [Required]
     public string EndpointName { get; set; } = "Hikyaku";
 
@@ -54,7 +57,22 @@ public sealed class HikyakuSettings : IValidatableObject
     public AuthenticationSettings Authentication { get; set; } = new();
 
     [ValidateObjectMembers]
+    public ForwardedHeadersSettings ForwardedHeaders { get; set; } = new();
+
+    [ValidateObjectMembers]
+    public SubjectStateSettings SubjectState { get; set; } = new();
+
+    [ValidateObjectMembers]
+    public DeliveryLogSettings DeliveryLog { get; set; } = new();
+
+    [ValidateObjectMembers]
     public AuditLogSettings AuditLog { get; set; } = new();
+
+    [ValidateObjectMembers]
+    public CleanupSettings Cleanup { get; set; } = new();
+
+    [ValidateObjectMembers]
+    public HealthSettings Health { get; set; } = new();
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
@@ -79,6 +97,64 @@ public sealed class HikyakuSettings : IValidatableObject
     }
 }
 
+/// <summary>
+/// How Hikyaku trusts a reverse proxy's <c>X-Forwarded-*</c> headers, with ServiceControl's names and defaults, see
+/// docs/design.md section 5.8.
+/// </summary>
+public sealed class ForwardedHeadersSettings : IValidatableObject
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Trusts the headers from any client, as ServiceControl does by default. Off when proxies are listed.</summary>
+    public bool TrustAllProxies { get; set; } = true;
+
+    /// <summary>IP addresses of trusted proxies, separated by commas or semicolons.</summary>
+    public string? KnownProxies { get; set; }
+
+    /// <summary>Networks of trusted proxies in CIDR notation, e.g. <c>10.0.0.0/8</c>, separated by commas or semicolons.</summary>
+    public string? KnownNetworks { get; set; }
+
+    public IReadOnlyList<System.Net.IPAddress> Proxies =>
+        [.. Split(KnownProxies).Select(value => System.Net.IPAddress.TryParse(value, out var address) ? address : null).OfType<System.Net.IPAddress>()];
+
+    public IReadOnlyList<System.Net.IPNetwork> Networks =>
+        [.. Split(KnownNetworks).Select(value => System.Net.IPNetwork.TryParse(value, out var network) ? network : (System.Net.IPNetwork?)null).OfType<System.Net.IPNetwork>()];
+
+    /// <summary>Listing proxies or networks turns off <see cref="TrustAllProxies"/>, as in ServiceControl.</summary>
+    public bool TrustsAllProxies => TrustAllProxies && Split(KnownProxies).Length == 0 && Split(KnownNetworks).Length == 0;
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        foreach (var value in Split(KnownProxies).Where(value => !System.Net.IPAddress.TryParse(value, out _)))
+        {
+            yield return new ValidationResult($"ForwardedHeaders:KnownProxies has '{value}', which isn't an IP address.", [nameof(KnownProxies)]);
+        }
+
+        foreach (var value in Split(KnownNetworks).Where(value => !System.Net.IPNetwork.TryParse(value, out _)))
+        {
+            yield return new ValidationResult($"ForwardedHeaders:KnownNetworks has '{value}', which isn't a network in CIDR notation, such as 10.0.0.0/8.", [nameof(KnownNetworks)]);
+        }
+    }
+
+    static string[] Split(string? value) =>
+        value?.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
+}
+
+/// <summary>See docs/design.md section 4.4.</summary>
+public sealed class TransportSpecificSettings
+{
+    // Named as ServiceControl names it: ServiceControl_Transport_ASBS_Topology
+#pragma warning disable CA1707
+    public AzureServiceBusSettings ASBS { get; set; } = new();
+#pragma warning restore CA1707
+}
+
+public sealed class AzureServiceBusSettings
+{
+    /// <summary>ServiceControl's custom topology JSON, the value of <c>ServiceControl_Transport_ASBS_Topology</c>.</summary>
+    public string? Topology { get; set; }
+}
+
 /// <summary>The primary ServiceControl instance, see docs/design.md section 5.2.</summary>
 public sealed class ServiceControlSettings
 {
@@ -86,7 +162,45 @@ public sealed class ServiceControlSettings
     public Uri? Url { get; set; }
 }
 
-/// <summary>See docs/design.md section 5.7.</summary>
+/// <summary>See docs/design.md sections 3.3 and 4.7.</summary>
+public sealed class SubjectStateSettings
+{
+    /// <summary>
+    /// How long the state of a failed message is kept after its last event. Endpoint and custom-check states are kept.
+    /// </summary>
+    [Range(typeof(TimeSpan), "1.00:00:00", "3650.00:00:00")]
+    public TimeSpan Retention { get; set; } = TimeSpan.FromDays(45);
+}
+
+/// <summary>See docs/design.md sections 3.6 and 4.7.</summary>
+public sealed class DeliveryLogSettings
+{
+    /// <summary>How long deliveries, and acknowledged error-queue entries, are kept.</summary>
+    [Range(typeof(TimeSpan), "1.00:00:00", "3650.00:00:00")]
+    public TimeSpan Retention { get; set; } = TimeSpan.FromDays(30);
+}
+
+/// <summary>See docs/design.md section 4.7.</summary>
+public sealed class CleanupSettings
+{
+    /// <summary>How often expired rows are deleted.</summary>
+    [Range(typeof(TimeSpan), "00:01:00", "1.00:00:00")]
+    public TimeSpan Interval { get; set; } = TimeSpan.FromHours(1);
+}
+
+/// <summary>See docs/design.md section 7.1.</summary>
+public sealed class HealthSettings
+{
+    /// <summary>How long without any event from ServiceControl before the health report notes that it's quiet.</summary>
+    [Range(typeof(TimeSpan), "00:01:00", "365.00:00:00")]
+    public TimeSpan NoEventsWarningAfter { get; set; } = TimeSpan.FromHours(24);
+
+    /// <summary>How many failed deliveries in a row to one destination before the health report is degraded.</summary>
+    [Range(1, 1000)]
+    public int ConsecutiveFailuresWarning { get; set; } = 5;
+}
+
+/// <summary>See docs/design.md section 5.8.</summary>
 public sealed class AuditLogSettings
 {
     /// <summary>How long configuration changes are kept. Older entries are deleted.</summary>

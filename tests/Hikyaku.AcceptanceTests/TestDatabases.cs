@@ -29,6 +29,42 @@ public sealed class TestDatabases
 
     public static StorageConnectionFactory Storage(DatabaseEngine engine) => new(engine, ConnectionString(engine));
 
+    /// <summary>
+    /// A SQL Server transport connection string with a new queue schema, in ServiceControl's format. The subscription
+    /// table goes in that schema too, so scenarios don't receive each other's events.
+    /// </summary>
+    public static async Task<string> NewQueueSchema()
+    {
+        var schema = $"queues_{Guid.NewGuid():N}"[..24];
+        await using var connection = new SqlConnection(ConnectionString(DatabaseEngine.SQLServer));
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"CREATE SCHEMA [{schema}]";
+        await command.ExecuteNonQueryAsync();
+
+        return $"{ConnectionString(DatabaseEngine.SQLServer)};Queue Schema={schema}";
+    }
+
+    /// <summary>The topics the endpoint subscribes to, in the SQL Server transport's subscription table.</summary>
+    public static async Task<IReadOnlyList<string>> SubscribedTopics(string transportConnectionString, string endpoint)
+    {
+        var schema = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = transportConnectionString }["Queue Schema"];
+        await using var connection = new SqlConnection(ConnectionString(DatabaseEngine.SQLServer));
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT Topic FROM [{schema}].[SubscriptionRouting] WHERE Endpoint = @endpoint";
+        command.Parameters.AddWithValue("@endpoint", endpoint);
+
+        var topics = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            topics.Add(reader.GetString(0));
+        }
+
+        return topics;
+    }
+
     public static string NewSchema() => $"acceptance_{Guid.NewGuid():N}"[..24];
 
     [OneTimeSetUp]
@@ -53,6 +89,9 @@ public sealed class TestDatabases
     [OneTimeTearDown]
     public async Task Stop()
     {
+        await TestBroker.Stop();
+        await TestServiceBus.Stop();
+
         if (postgreSql is not null)
         {
             await postgreSql.DisposeAsync();

@@ -218,7 +218,7 @@ public class DeliveryTests(DatabaseEngine engine)
         }
     }
 
-    static MessageFailed MessageFailed(string failedMessageId, DateTime? failedAt = null) => new()
+    internal static MessageFailed MessageFailed(string failedMessageId, DateTime? failedAt = null) => new()
     {
         FailedMessageId = failedMessageId,
         MessageType = "Sales.Messages.PlaceOrder",

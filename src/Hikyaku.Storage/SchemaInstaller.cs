@@ -59,6 +59,37 @@ public static class SchemaInstaller
         return appliedNow;
     }
 
+    /// <summary>
+    /// The names of the scripts not applied yet, which <c>--setup</c> would apply. Every script is pending while the
+    /// schema has never been set up.
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> Pending(StorageConnectionFactory storage, string schema, int commandTimeout, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(storage);
+        ArgumentException.ThrowIfNullOrWhiteSpace(schema);
+
+        var dialect = Dialect.For(storage.Engine);
+        var quotedSchema = dialect.Quote(schema);
+
+        await using var connection = storage.CreateConnection();
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        var applied = await JournalExists(connection, schema, commandTimeout, cancellationToken).ConfigureAwait(false)
+            ? await AppliedVersions(connection, dialect, quotedSchema, commandTimeout, cancellationToken).ConfigureAwait(false)
+            : [];
+
+        return [.. Scripts(storage.Engine).Where(script => !applied.Contains(script.Version)).Select(script => script.Name)];
+    }
+
+    static async Task<bool> JournalExists(DbConnection connection, string schema, int commandTimeout, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = commandTimeout;
+        command.CommandText = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = @schema AND table_name = 'SchemaVersions'";
+        AddParameter(command, "@schema", schema);
+        return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false), System.Globalization.CultureInfo.InvariantCulture) > 0;
+    }
+
     internal static IReadOnlyList<SchemaScript> Scripts(DatabaseEngine engine)
     {
         var assembly = typeof(SchemaInstaller).Assembly;

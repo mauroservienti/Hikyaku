@@ -1,0 +1,54 @@
+# Hikyaku next to a ServiceControl Error instance that runs on the SQL Server transport. Hikyaku keeps its own tables
+# in the same database, in the hikyaku schema. See docs/deployment.md. Copy .env.example to .env, fill it in, then:
+#   docker compose up -d
+#
+# In each pair of secrets, transport and database usually hold the same connection string: the transport's, with
+# ServiceControl's options (Queue Schema, Subscriptions Table) in the transport one only.
+
+services:
+  # Creates the queues, the topology and the database tables, then exits, before every start. It connects with the
+  # setup-* secrets; the hikyaku service with restricted ones (docs/deployment.md, "Setup and runtime credentials").
+  hikyaku-setup:
+    image: ${HIKYAKU_IMAGE:-hikyaku:latest}
+    command: ["--setup"]
+    environment: &hikyaku-environment
+      HIKYAKU_TRANSPORTTYPE: SQLServer
+      HIKYAKU_CONNECTIONSTRING_FILE: /run/secrets/transport
+      HIKYAKU_STORAGETYPE: SQLServer
+      HIKYAKU_DATABASE_CONNECTIONSTRING_FILE: /run/secrets/database
+      HIKYAKU_SERVICECONTROL_URL: ${SERVICECONTROL_URL:?Set SERVICECONTROL_URL to the ServiceControl Error instance}
+      HIKYAKU_SERVICEPULSEURL: ${SERVICEPULSE_URL:-}
+      HIKYAKU_AUTHENTICATION_ROLEBASEDAUTHORIZATIONENABLED: "true"
+      HIKYAKU_FORWARDEDHEADERS_KNOWNNETWORKS: ${PROXY_NETWORK:-172.16.0.0/12}
+    secrets:
+      # Mounted under the names the shared environment reads
+      - source: setup-transport
+        target: transport
+      - source: setup-database
+        target: database
+
+  hikyaku:
+    image: ${HIKYAKU_IMAGE:-hikyaku:latest}
+    restart: unless-stopped
+    environment: *hikyaku-environment
+    secrets: [transport, database]
+    volumes:
+      - hikyaku-keys:/keys
+    ports:
+      - "${HIKYAKU_PORT:-8080}:8080"
+    depends_on:
+      hikyaku-setup:
+        condition: service_completed_successfully
+
+secrets:
+  setup-transport:
+    file: ./secrets/setup-transport
+  setup-database:
+    file: ./secrets/setup-database
+  transport:
+    file: ./secrets/transport
+  database:
+    file: ./secrets/database
+
+volumes:
+  hikyaku-keys:

@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+**/node_modules/
+src/ui/dist/
+.learningtransport/
+.git/
+.idea/
+.vs/
+.vscode/
+tests/
+tools/

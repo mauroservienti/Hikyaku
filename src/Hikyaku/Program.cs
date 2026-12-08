@@ -3,16 +3,36 @@ using Hikyaku.Api;
 using Hikyaku.Configuration;
 using Hikyaku.Delivery;
 using Hikyaku.Delivery.Outbound;
+using Hikyaku.Health;
+using Hikyaku.Hosting;
 using Hikyaku.Messaging;
 using Hikyaku.Messaging.ServiceControlEvents;
 using Hikyaku.Storage;
+using Hikyaku.Ui;
 using Microsoft.AspNetCore.DataProtection;
+
+// In a container, Hikyaku is process 1, which ignores the abort that normally ends a process after an unhandled
+// exception: it would spin forever instead of exiting, and the orchestrator would never restart it. Startup
+// failures, such as invalid settings, end up here.
+AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+{
+    Console.Error.WriteLine($"Unhandled exception. {e.ExceptionObject}");
+    Environment.Exit(1);
+};
 
 var (mode, remainingArgs) = HostingModeParser.Parse(args);
 
 var builder = WebApplication.CreateBuilder(remainingArgs);
 builder.Configuration.AddHikyakuEnvironmentVariables();
 var settings = builder.AddHikyakuSettings();
+
+if (mode == HostingMode.Unsubscribe)
+{
+    using var loggerFactory = LoggerFactory.Create(logging => logging
+        .AddConfiguration(builder.Configuration.GetSection("Logging"))
+        .AddConsole());
+    return await Decommissioning.Unsubscribe(settings, loggerFactory);
+}
 
 var storage = new StorageConnectionFactory(settings.StorageType!.Value, settings.Database.ConnectionString);
 builder.Services.AddSingleton(storage);
@@ -41,15 +61,29 @@ builder.Services.AddSingleton<DestinationSecrets>();
 builder.Services.AddSingleton<DestinationSender>();
 
 builder.Services.AddSingleton<ErrorQueueRecorder>();
+builder.Services.AddReadinessChecks();
+var processingActivity = new ProcessingActivity(TimeProvider.System);
+builder.Services.AddSingleton(processingActivity);
 
 // Read once at startup (design section 5.2). --setup serves no requests, so it doesn't need ServiceControl.
 var identityProvider = mode == HostingMode.Setup ? null : IdentityProvider.Resolve(settings);
 builder.Services.AddHikyakuApi(settings, identityProvider);
 
+// The API is mapped in every mode, and the health report endpoint needs the monitor. --setup doesn't run it.
+builder.Services.AddSingleton<HealthMonitor>();
+builder.Services.AddHttpClient(HealthMonitor.ServiceControlClient, client => client.Timeout = HealthMonitor.ServiceControlTimeout);
+
+if (mode != HostingMode.Setup)
+{
+    builder.Services.AddSingleton<RetentionCleanup>();
+    builder.Services.AddHostedService(provider => provider.GetRequiredService<RetentionCleanup>());
+    builder.Services.AddHostedService(provider => provider.GetRequiredService<HealthMonitor>());
+}
+
 // The recorder comes from the container, which is built after the endpoint is configured. Messages only fail once
 // the endpoint has started, by which time the container exists.
 ErrorQueueRecorder? errorQueueRecorder = null;
-var endpointConfiguration = HikyakuEndpointConfiguration.Create(settings, storage, (message, cancellationToken) => errorQueueRecorder!.Record(message, cancellationToken));
+var endpointConfiguration = HikyakuEndpointConfiguration.Create(settings, storage, (message, cancellationToken) => errorQueueRecorder!.Record(message, cancellationToken), processingActivity, setupOnly: mode == HostingMode.Setup);
 
 if (mode != HostingMode.Run)
 {
@@ -65,6 +99,9 @@ if (mode != HostingMode.Run)
 //   That's what --setup-and-run needs. It can't serve --setup: the endpoint would start receiving before stopping.
 if (mode == HostingMode.Setup)
 {
+    // The installers API creates the persistence's tables, but leaves the transport's queues and exchanges to
+    // EnableInstallers, which turns on the transport's infrastructure setup
+    endpointConfiguration.EnableInstallers();
     builder.Services.AddNServiceBusInstallers(options => options.ShutdownBehavior = InstallersShutdownBehavior.StopApplication);
 }
 else if (mode == HostingMode.SetupAndRun)
@@ -78,13 +115,21 @@ var app = builder.Build();
 errorQueueRecorder = app.Services.GetRequiredService<ErrorQueueRecorder>();
 
 app.LogAuthenticationMode(settings, identityProvider);
+app.LogTransportWarnings(settings);
+
+// First, so everything after it sees the original scheme, host and client address
+app.UseReverseProxy(settings.ForwardedHeaders);
+app.UseSecurityHeaders(identityProvider);
+app.UseSpaFiles();
 
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapGet("/health", () => Results.Ok());
+app.MapProbes();
 app.MapHikyakuApi();
+app.MapSpaFallback();
 
 await app.RunAsync();
+return 0;
 
 public partial class Program;

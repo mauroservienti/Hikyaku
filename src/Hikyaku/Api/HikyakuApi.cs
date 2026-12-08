@@ -1,5 +1,7 @@
 using System.Text.Json.Serialization;
 using Hikyaku.Api.AuditLog;
+using Hikyaku.Api.Deliveries;
+using Hikyaku.Api.ErrorQueue;
 using Hikyaku.Api.Destinations;
 using Hikyaku.Api.Rules;
 using Hikyaku.Configuration;
@@ -21,8 +23,6 @@ static class HikyakuApi
         services.AddScoped<ApiDatabase>();
         services.AddScoped<AuditTrail>();
         services.AddSingleton<DestinationEditor>();
-        services.AddSingleton<AuditLogCleanup>();
-        services.AddHostedService(provider => provider.GetRequiredService<AuditLogCleanup>());
         services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     }
 
@@ -31,7 +31,11 @@ static class HikyakuApi
         var api = app.MapGroup("/api");
         api.MapDestinations();
         api.MapRules();
+        api.MapDeliveries();
+        api.MapErrorQueue();
         api.MapAuditLog();
         api.MapAuthConfiguration();
+        api.MapCurrentUser();
+        api.MapHealthReport();
     }
 }
