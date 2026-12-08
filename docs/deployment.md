@@ -51,12 +51,38 @@ The image:
 
 | Command | What it does | Rights it needs |
 | --- | --- | --- |
-| (none) | Runs Hikyaku | Send and receive on its own queues; read and write on its tables |
-| `--setup` | Creates the queues, the exchanges or topics, the subscriptions, the schema and the tables, then exits | Create queues and change the schema |
-| `--setup-and-run` | `--setup`, then runs | Both |
-| `--unsubscribe` | Removes Hikyaku's subscriptions to ServiceControl's events, then exits | Manage subscriptions |
+| (none) | Runs Hikyaku | Runtime credentials |
+| `--setup` | Creates the queues, the exchanges or topics, the subscriptions, the schema and the tables, then exits | Setup credentials |
+| `--setup-and-run` | `--setup`, then runs | Setup credentials, kept while it runs |
+| `--unsubscribe` | Removes Hikyaku's subscriptions to ServiceControl's events, then exits | Setup credentials for the transport |
 
-Run `--setup` before the first start and after every upgrade, with elevated credentials. Then run Hikyaku with credentials that can only use what setup created. The compose examples do this with a `hikyaku-setup` service, which runs before every start. `--setup-and-run` is simpler, but the running process keeps the elevated credentials.
+Run `--setup` before the first start and after every upgrade. The compose examples do this with a `hikyaku-setup` service, which runs before every start. `--setup-and-run` is simpler, but the running process keeps the setup credentials.
+
+### Setup and runtime credentials
+
+Hikyaku's only credentials are the users in its two connection strings: `HIKYAKU_CONNECTIONSTRING` for the transport and `HIKYAKU_DATABASE_CONNECTIONSTRING` for the database. Give `--setup` connection strings with users that can create things, and run Hikyaku with users that can only use what setup created:
+
+| | Setup user | Runtime user |
+| --- | --- | --- |
+| RabbitMQ | `configure`, `write` and `read` on the virtual host | `write` and `read`; `configure` can be empty (`'^$'`). Tags `management` and `policymaker`: the transport reads the broker's settings through the management API, and sets the delivery limit policy on Hikyaku's queue at its first start (#79 moves that to setup) |
+| Azure Service Bus | `Manage` rights | `Send` and `Listen` rights. The subscriptions setup created are used as they are |
+| SQL Server transport | Create tables in the transport's schema | `SELECT`, `INSERT`, `UPDATE` and `DELETE` on the transport's schema: the queues, the delayed messages and the subscriptions are tables |
+| PostgreSQL database | Owns Hikyaku's schema, or can create it | `USAGE` on the schema; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on its tables, including the ones later upgrades add |
+| SQL Server database | Owns Hikyaku's schema, or can create it | `SELECT`, `INSERT`, `UPDATE` and `DELETE` on the schema (`GRANT ... ON SCHEMA::hikyaku`) |
+
+For PostgreSQL, give the runtime role the rights on future tables too, so upgrades don't need new grants. Run this as the setup user, which owns the schema (the [compose examples](../deploy/compose/rabbitmq/postgres-init.sh) do it when the database is created):
+
+```sql
+CREATE ROLE hikyaku_app LOGIN PASSWORD '...';
+CREATE SCHEMA IF NOT EXISTS hikyaku;
+GRANT USAGE ON SCHEMA hikyaku TO hikyaku_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA hikyaku GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO hikyaku_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA hikyaku GRANT USAGE, SELECT ON SEQUENCES TO hikyaku_app;
+```
+
+On SQL Server, grants on the schema cover tables added later.
+
+With the SQL Server transport and storage in the same database, one login can serve both connection strings, so there are two logins in all: one for setup, one for runtime.
 
 ## Settings
 

@@ -13,14 +13,18 @@ services:
       POSTGRES_DB: hikyaku
       POSTGRES_USER: hikyaku
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
-    secrets: [postgres-password]
+    secrets: [postgres-password, app-database-password]
     volumes:
       - postgres-data:/var/lib/postgresql
+      # Creates the schema and the restricted hikyaku_app login, once
+      - ./postgres-init.sh:/docker-entrypoint-initdb.d/hikyaku.sh:ro
     healthcheck:
       test: pg_isready -U hikyaku -d hikyaku
       interval: 5s
       retries: 20
 
+  # Creates the queues, the topology and the database tables, then exits, before every start. It connects with the
+  # setup-* secrets; the hikyaku service with restricted ones (docs/deployment.md, "Setup and runtime credentials").
   hikyaku-setup:
     image: ${HIKYAKU_IMAGE:-hikyaku:latest}
     command: ["--setup"]
@@ -34,7 +38,12 @@ services:
       HIKYAKU_SERVICEPULSEURL: ${SERVICEPULSE_URL:-}
       HIKYAKU_AUTHENTICATION_ROLEBASEDAUTHORIZATIONENABLED: "true"
       HIKYAKU_FORWARDEDHEADERS_KNOWNNETWORKS: ${PROXY_NETWORK:-172.16.0.0/12}
-    secrets: [transport, database]
+    secrets:
+      # Mounted under the names the shared environment reads
+      - source: setup-transport
+        target: transport
+      - source: setup-database
+        target: database
     depends_on:
       postgres:
         condition: service_healthy
@@ -55,6 +64,12 @@ services:
 secrets:
   postgres-password:
     file: ./secrets/postgres-password
+  app-database-password:
+    file: ./secrets/app-database-password
+  setup-transport:
+    file: ./secrets/setup-transport
+  setup-database:
+    file: ./secrets/setup-database
   transport:
     file: ./secrets/transport
   database:
