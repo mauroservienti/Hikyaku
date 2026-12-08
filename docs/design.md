@@ -518,6 +518,7 @@ Hikyaku supports two modes:
   - Redirect URI: `https://hikyaku.example.com/signin-callback`
   - Silent renew URI: `https://hikyaku.example.com/silent-renew`, a second redirect URI, used by the hidden frame that renews tokens
   - Post-logout redirect URI: `https://hikyaku.example.com/`
+  - Allowed origin (CORS): `https://hikyaku.example.com`, where the IdP asks for one, since the browser calls the token endpoint from Hikyaku's origin
 - Tokens are issued for the ServiceControl API audience. One sign-in works for both tools, and the same IdP users and roles apply.
 - Safety rules for discovery:
   - The ServiceControl URL must be HTTPS. Plain HTTP is allowed only when `Authentication.RequireHttpsMetadata=false`, which logs a warning.
