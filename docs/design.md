@@ -515,9 +515,9 @@ Hikyaku supports two modes:
   - `authority` + `audience` to validate incoming JWTs;
   - `client_id`, `scopes` / `api_scopes`, `authority` to answer the SPA's own `GET /api/auth/configuration`, the same shape ServiceControl returns.
 - The SPA signs in as the **ServicePulse client**, so admins only add Hikyaku's URLs to the existing ServicePulse app registration:
-  - Redirect URI: `https://hikyaku.example.com/`
+  - Redirect URI: `https://hikyaku.example.com/signin-callback`
+  - Silent renew URI: `https://hikyaku.example.com/silent-renew`, a second redirect URI, used by the hidden frame that renews tokens
   - Post-logout redirect URI: `https://hikyaku.example.com/`
-  - Silent renew URI: `https://hikyaku.example.com/silent-renew.html`
 - Tokens are issued for the ServiceControl API audience. One sign-in works for both tools, and the same IdP users and roles apply.
 - Safety rules for discovery:
   - The ServiceControl URL must be HTTPS. Plain HTTP is allowed only when `Authentication.RequireHttpsMetadata=false`, which logs a warning.
@@ -531,7 +531,7 @@ Hikyaku supports two modes:
 
 #### Mode B: `Explicit`
 
-Hikyaku has its own app registrations (an API audience such as `api://hikyaku`, plus a SPA client) in the same or a different IdP. The setting names are the same as ServiceControl's:
+Hikyaku has its own app registrations (an API audience such as `api://hikyaku`, plus a SPA client) in the same or a different IdP. The SPA client gets the same redirect URIs as in mode A. The setting names are the same as ServiceControl's:
 
 | Setting | Env var |
 | --- | --- |
