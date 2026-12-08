@@ -26,7 +26,7 @@ services:
   # apply their schema changes. It connects with the setup-* secrets, which can create queues and change the schema;
   # the hikyaku service connects with restricted ones (docs/deployment.md, "Setup and runtime credentials").
   hikyaku-setup:
-    image: ${HIKYAKU_IMAGE:-hikyaku:latest}
+    image: ${HIKYAKU_IMAGE:?Set HIKYAKU_IMAGE to the image and version to run}
     command: ["--setup"]
     environment: &hikyaku-environment
       HIKYAKU_TRANSPORTTYPE: ${HIKYAKU_TRANSPORTTYPE:-RabbitMQ.QuorumConventionalRouting}
@@ -49,7 +49,7 @@ services:
         condition: service_healthy
 
   hikyaku:
-    image: ${HIKYAKU_IMAGE:-hikyaku:latest}
+    image: ${HIKYAKU_IMAGE:?Set HIKYAKU_IMAGE to the image and version to run}
     restart: unless-stopped
     environment: *hikyaku-environment
     secrets: [transport, database]
