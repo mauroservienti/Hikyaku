@@ -1,0 +1,58 @@
+# Weekly dependency updates. Minor and patch updates are grouped per ecosystem, so each week brings one PR per
+# ecosystem plus one per major update.
+version: 2
+
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # NServiceBus and its transports and persistence are released together and tested together
+      nservicebus:
+        patterns: ["NServiceBus*", "Particular.*"]
+        update-types: [minor, patch]
+      nuget-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /src/ui
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: dotnet-sdk
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      base-images:
+        patterns: ["*"]
+
+  - package-ecosystem: docker-compose
+    directories:
+      - /deploy/compose/rabbitmq
+      - /deploy/compose/sqlserver
+      - /deploy/compose/azure-service-bus
+      - /.github/smoke
+      - /
+    schedule:
+      interval: weekly
+    groups:
+      compose-images:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
