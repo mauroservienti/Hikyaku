@@ -18,7 +18,8 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "Microsoft.EntityFrameworkCore*"
         update-types: ["version-update:semver-major"]
-      - dependency-name: "Npgsql.EntityFrameworkCore.PostgreSQL"
+      # Npgsql moves in step with its EF Core provider, which follows .NET
+      - dependency-name: "Npgsql*"
         update-types: ["version-update:semver-major"]
     groups:
       # NServiceBus and its transports and persistence are released together and tested together. Dependabot
