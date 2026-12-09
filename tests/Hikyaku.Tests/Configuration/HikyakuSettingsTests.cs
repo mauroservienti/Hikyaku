@@ -72,19 +72,19 @@ public class HikyakuSettingsTests
     }
 
     [Test]
-    public void Parses_allowed_networks()
+    public void Parses_allowed_networks_separated_by_commas_or_semicolons()
     {
-        var values = new Dictionary<string, string?>(Minimal) { ["Hikyaku:Outbound:AllowedNetworks:0"] = "10.20.0.0/16" };
+        var values = new Dictionary<string, string?>(Minimal) { ["Hikyaku:Outbound:AllowedNetworks"] = "10.20.0.0/16, 192.168.1.0/24;fd00:1234::/48" };
 
         var options = Load(values).Outbound.ToOptions();
 
-        Assert.That(options.AllowedNetworks.Single().ToString(), Is.EqualTo("10.20.0.0/16"));
+        Assert.That(options.AllowedNetworks.Select(network => network.ToString()), Is.EqualTo(new[] { "10.20.0.0/16", "192.168.1.0/24", "fd00:1234::/48" }));
     }
 
     [Test]
     public void Rejects_invalid_allowed_networks()
     {
-        var values = new Dictionary<string, string?>(Minimal) { ["Hikyaku:Outbound:AllowedNetworks:0"] = "intranet" };
+        var values = new Dictionary<string, string?>(Minimal) { ["Hikyaku:Outbound:AllowedNetworks"] = "10.20.0.0/16,intranet" };
 
         var exception = Assert.Throws<OptionsValidationException>(() => Load(values));
 

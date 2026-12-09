@@ -40,7 +40,7 @@ Requirements: the .NET 10 SDK and Docker, plus Node.js 26 for the UI.
    docker compose -f docker-compose.dev.yml exec sqlserver /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Hikyaku_dev1 -Q "CREATE DATABASE hikyaku"
    ```
 
-3. Add a destination and a rule through the API. Outside development, URLs must use HTTPS and must not resolve to private addresses:
+3. Add a destination and a rule through the API. URLs must use HTTPS and must not resolve to private addresses, in development too. To try a webhook receiver on your machine, also set `HIKYAKU_OUTBOUND_ALLOWHTTP=true` and `HIKYAKU_OUTBOUND_ALLOWEDNETWORKS=127.0.0.0/8,::1/128`:
 
    ```shell
    curl -s localhost:5080/api/destinations -H 'Content-Type: application/json' \

@@ -115,7 +115,7 @@ sealed class AcceptanceScenario : IAsyncDisposable
 
         if (allowLoopback)
         {
-            environment["HIKYAKU_OUTBOUND_ALLOWEDNETWORKS_0"] = "127.0.0.1/32";
+            environment["HIKYAKU_OUTBOUND_ALLOWEDNETWORKS"] = "127.0.0.1/32";
         }
 
         this.environment = environment;

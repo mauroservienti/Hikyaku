@@ -34,7 +34,7 @@ sealed class ApiHost : IAsyncDisposable
             {
                 // For a receiver in the test, which doesn't use TLS
                 builder.UseSetting("Hikyaku:Outbound:AllowHttp", "true");
-                builder.UseSetting("Hikyaku:Outbound:AllowedNetworks:0", "127.0.0.1/32");
+                builder.UseSetting("Hikyaku:Outbound:AllowedNetworks", "127.0.0.1/32");
             }
 
             foreach (var (key, value) in settings ?? new Dictionary<string, string?>())

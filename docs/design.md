@@ -327,7 +327,7 @@ If recording the entry fails too, e.g. because the database is down, the failure
 
 ### 4.2 Settings
 
-All settings can be supplied as environment variables (`HIKYAKU_` prefix, `_` separators) or in `appsettings.json` (`Hikyaku:` section). Any environment variable can instead be read from a file by adding a `_FILE` suffix, e.g. `HIKYAKU_CONNECTIONSTRING_FILE=/run/secrets/transport`, for Docker and Kubernetes secrets.
+All settings can be supplied as environment variables (`HIKYAKU_` prefix, `_` separators) or in `appsettings.json` (`Hikyaku:` section). Any environment variable can instead be read from a file by adding a `_FILE` suffix, e.g. `HIKYAKU_CONNECTIONSTRING_FILE=/run/secrets/transport`, for Docker and Kubernetes secrets. A setting with several values takes them in one string, separated by commas or semicolons, as in ServiceControl: `HIKYAKU_OUTBOUND_ALLOWEDNETWORKS=10.20.0.0/16,10.30.0.0/16`. A double underscore between sections, as in .NET's own environment variables, isn't recognized, and the setting is silently left out.
 
 | Setting | Env var | Default | Notes |
 | --- | --- | --- | --- |
@@ -341,6 +341,8 @@ All settings can be supplied as environment variables (`HIKYAKU_` prefix, `_` se
 | `MaximumConcurrencyLevel` | `HIKYAKU_MAXIMUMCONCURRENCYLEVEL` | `4` | |
 | `Health.NoEventsWarningAfter` | `HIKYAKU_HEALTH_NOEVENTSWARNINGAFTER` | `1.00:00:00` | See 7.1 |
 | `Health.ConsecutiveFailuresWarning` | `HIKYAKU_HEALTH_CONSECUTIVEFAILURESWARNING` | `5` | See 7.1 |
+| `Outbound.AllowHttp` | `HIKYAKU_OUTBOUND_ALLOWHTTP` | `false` | Allows plain HTTP destinations, for development only. See 5.5 |
+| `Outbound.AllowedNetworks` | `HIKYAKU_OUTBOUND_ALLOWEDNETWORKS` | none | Networks deliveries may reach even though they're private, in CIDR notation, separated by commas or semicolons, e.g. `10.20.0.0/16,10.30.0.0/16`. See 5.5 |
 
 #### Error queue guard
 
@@ -597,7 +599,7 @@ Admins can enter any URL and the server calls it from inside the network, so all
 
 - **HTTPS only.** Plain HTTP is allowed only when `Hikyaku:Outbound:AllowHttp=true`, for development.
 - **IP filtering at connect time.** A `SocketsHttpHandler.ConnectCallback` resolves the host and rejects loopback, private (RFC 1918, RFC 4193), link-local (including `169.254.169.254` cloud metadata), CGNAT, multicast and unspecified addresses. Filtering when connecting, not when validating the URL, also defeats DNS rebinding.
-- **Exceptions** go through an explicit `Hikyaku:Outbound:AllowedNetworks` list (CIDR), for on-prem webhook receivers.
+- **Exceptions** go through an explicit `Hikyaku:Outbound:AllowedNetworks` list (CIDR, separated by commas), for on-prem webhook receivers.
 - **No redirects** (`AllowAutoRedirect=false`). A 3xx is recorded as `Rejected`.
 - **No HTTP client logging.** The `IHttpClientFactory` default loggers write request URLs, so they're removed from the delivery client.
 - **No HTTP tracing.** The handler has no `ActivityHeadersPropagator`, so .NET neither records an HTTP span (it would contain the URL path) nor sends `traceparent` and `tracestate`, which would hand Hikyaku's trace IDs to third parties. Tracing deliveries (#22) needs a span of Hikyaku's own with the masked URL.
