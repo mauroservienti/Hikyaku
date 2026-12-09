@@ -64,6 +64,13 @@ public class DestinationWriteTests(DatabaseEngine engine)
     [TestCase("""{"name":"x","type":"Webhook","url":"https://receiver.example.com/","headers":{"Bad Name":"1"}}""", "headers")]
     [TestCase("""{"name":"x","type":"Webhook","url":"https://receiver.example.com/","headers":{"X-A":"1\r\nX-B: 2"}}""", "headers")]
     [TestCase("""{"name":"x","type":"Webhook","url":"https://receiver.example.com/","headers":{"X-A":null}}""", "headers")]
+    [TestCase("""{"name":"x","type":"Webhook","url":"https://receiver.example.com/","rateLimit":{"window":"00:10:00"}}""", "rateLimit")]
+    [TestCase("""{"name":"x","type":"Webhook","url":"https://receiver.example.com/","rateLimit":{"count":0,"window":"00:10:00"}}""", "rateLimit")]
+    [TestCase("""{"name":"x","type":"Webhook","url":"https://receiver.example.com/","rateLimit":{"count":20}}""", "rateLimit")]
+    [TestCase("""{"name":"x","type":"Webhook","url":"https://receiver.example.com/","rateLimit":{"count":20,"window":"2.00:00:00"}}""", "rateLimit")]
+    [TestCase("""{"name":"x","type":"Webhook","url":"https://receiver.example.com/","rateLimit":{"count":20,"window":"00:00:00.500"}}""", "rateLimit")]
+    [TestCase("""{"name":"x","type":"Webhook","url":"https://receiver.example.com/","rateLimit":{"count":20,"window":"00:10:00","maxDelay":"8.00:00:00"}}""", "rateLimit")]
+    [TestCase("""{"name":"x","type":"Webhook","url":"https://receiver.example.com/","rateLimit":{"count":20,"window":"00:10:00","mode":"Suppress","maxDelay":"01:00:00"}}""", "rateLimit")]
     public async Task Rejects_an_invalid_destination(string body, string field)
     {
         using var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
@@ -74,6 +81,45 @@ public class DestinationWriteTests(DatabaseEngine engine)
         {
             Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
             Assert.That(problem.GetProperty("errors").TryGetProperty(field, out _), Is.True, problem.ToString());
+        }
+    }
+
+    [Test]
+    public async Task Defaults_the_rate_limit_mode_by_type()
+    {
+        var limit = new { count = 20, window = "00:10:00" };
+        var zapier = await Create(new { name = Name(), type = "Zapier", url = "https://hooks.zapier.com/hooks/catch/1/abc/", rateLimit = limit });
+        var webhook = await Create(Webhook().With("rateLimit", limit));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That((await Stored(zapier)).RateLimit, Is.EqualTo(new RateLimit(20, TimeSpan.FromMinutes(10), RateLimitMode.Suppress, null)));
+            Assert.That((await Stored(webhook)).RateLimit, Is.EqualTo(new RateLimit(20, TimeSpan.FromMinutes(10), RateLimitMode.Throttle, TimeSpan.FromHours(24))));
+            Assert.That((await Audit(webhook))[0], Is.EqualTo((AuditAction.Created, "name,type,enabled,includeExceptionText,rateLimit,url")));
+        }
+    }
+
+    [Test]
+    public async Task Shows_changes_and_removes_the_rate_limit()
+    {
+        var name = Name();
+        var id = await Create(Webhook(name).With("rateLimit", new { count = 20, window = "00:10:00", mode = "Throttle", maxDelay = "02:00:00" }));
+        var path = new Uri($"/api/destinations/{id}", UriKind.Relative);
+
+        var shown = (await host.Client.GetFromJsonAsync<JsonElement>(path)).GetProperty("rateLimit");
+        using var changed = await host.Client.PutAsJsonAsync(path, new { name, type = "Webhook", rateLimit = new { count = 5, window = "00:01:00", mode = "Suppress" } });
+        var afterChange = (await Stored(id)).RateLimit;
+        using var removed = await host.Client.PutAsJsonAsync(path, new { name, type = "Webhook" });
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(shown.GetProperty("count").GetInt32(), Is.EqualTo(20));
+            Assert.That(shown.GetProperty("window").GetString(), Is.EqualTo("00:10:00"));
+            Assert.That(shown.GetProperty("mode").GetString(), Is.EqualTo("Throttle"));
+            Assert.That(shown.GetProperty("maxDelay").GetString(), Is.EqualTo("02:00:00"));
+            Assert.That(afterChange, Is.EqualTo(new RateLimit(5, TimeSpan.FromMinutes(1), RateLimitMode.Suppress, null)));
+            Assert.That((await Stored(id)).RateLimit, Is.Null);
+            Assert.That((await Audit(id)).Skip(1).Select(entry => entry.Fields), Is.EqualTo(new[] { "rateLimit", "rateLimit" }));
         }
     }
 
@@ -241,4 +287,9 @@ public class DestinationWriteTests(DatabaseEngine engine)
         var entries = await host.Use(db => db.AuditLog.AsNoTracking().Where(e => e.EntityId == id.ToString()).OrderBy(e => e.Id).ToListAsync());
         return [.. entries.Select(e => (e.Action, string.Join(',', e.ChangedFields)))];
     }
+}
+
+static class RequestBody
+{
+    public static Dictionary<string, object?> With(this Dictionary<string, object?> body, string key, object? value) => new(body) { [key] = value };
 }

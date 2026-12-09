@@ -649,6 +649,16 @@ Receivers can verify where a request came from and reject replays. Zapier catch 
 
 Common fields: name, enabled, include exception text, rate limit (count, window, limit mode and `MaxDelay`, see 3.5).
 
+The rate limit is optional; without one, deliveries aren't limited. In the API it's an object, or null for no limit:
+
+```json
+"rateLimit": { "count": 20, "window": "00:10:00", "mode": "Throttle", "maxDelay": "1.00:00:00" }
+```
+
+- `count`: 1 to 10,000 deliveries per `window`, which is a whole number of seconds from 1 second to 1 day.
+- `mode`: `Suppress` or `Throttle`. Left out, it's `Suppress` for Zapier and `Throttle` for webhooks.
+- `maxDelay`: `Throttle` only, up to 7 days, 24 hours when left out.
+
 ### 6.2 Rules
 
 A rule links a destination to a filter:

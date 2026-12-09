@@ -24,11 +24,31 @@ public sealed class Destination
 
     public string? EncryptedHeaders { get; set; }
 
+    /// <summary>The destination's rate limit, see docs/design.md section 3.5, or null for no limit.</summary>
+    public RateLimit? RateLimit { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }
 
     public List<Rule> Rules { get; } = [];
+}
+
+/// <summary>
+/// At most <paramref name="Count"/> deliveries per <paramref name="Window"/>, see docs/design.md section 3.5.
+/// </summary>
+/// <param name="MaxDelay"><see cref="RateLimitMode.Throttle"/> only: how long a delivery may wait for its slot.</param>
+public sealed record RateLimit(int Count, TimeSpan Window, RateLimitMode Mode, TimeSpan? MaxDelay);
+
+/// <summary>What happens to a delivery over the limit, see docs/design.md section 3.5.</summary>
+/// <remarks>Stored by name: values can be reordered or added, but not renamed.</remarks>
+public enum RateLimitMode
+{
+    /// <summary>Recorded as suppressed and not sent; the next delivery carries the count.</summary>
+    Suppress,
+
+    /// <summary>Deferred until the limit allows.</summary>
+    Throttle,
 }
 
 /// <remarks>Stored by name: values can be reordered or added, but not renamed.</remarks>
