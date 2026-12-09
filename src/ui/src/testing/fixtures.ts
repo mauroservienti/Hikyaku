@@ -12,6 +12,7 @@ export const webhook: Destination = {
   hasSigningSecret: true,
   headers: { 'X-Api-Key': '••••' },
   secretsReadable: true,
+  rateLimit: null,
   createdAt: '2026-03-01T00:00:00Z',
   updatedAt: '2026-03-01T00:00:00Z',
 }
