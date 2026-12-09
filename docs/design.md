@@ -327,7 +327,7 @@ If recording the entry fails too, e.g. because the database is down, the failure
 
 ### 4.2 Settings
 
-All settings can be supplied as environment variables (`HIKYAKU_` prefix, `_` separators) or in `appsettings.json` (`Hikyaku:` section). Any environment variable can instead be read from a file by adding a `_FILE` suffix, e.g. `HIKYAKU_CONNECTIONSTRING_FILE=/run/secrets/transport`, for Docker and Kubernetes secrets.
+All settings can be supplied as environment variables (`HIKYAKU_` prefix, `_` separators) or in `appsettings.json` (`Hikyaku:` section). Any environment variable can instead be read from a file by adding a `_FILE` suffix, e.g. `HIKYAKU_CONNECTIONSTRING_FILE=/run/secrets/transport`, for Docker and Kubernetes secrets. A list setting takes an index after its name, also with single underscores: `HIKYAKU_OUTBOUND_ALLOWEDNETWORKS_0`, `HIKYAKU_OUTBOUND_ALLOWEDNETWORKS_1`. A double underscore, as in .NET's own environment variables, isn't recognized, and the setting is silently left out.
 
 | Setting | Env var | Default | Notes |
 | --- | --- | --- | --- |
@@ -341,6 +341,8 @@ All settings can be supplied as environment variables (`HIKYAKU_` prefix, `_` se
 | `MaximumConcurrencyLevel` | `HIKYAKU_MAXIMUMCONCURRENCYLEVEL` | `4` | |
 | `Health.NoEventsWarningAfter` | `HIKYAKU_HEALTH_NOEVENTSWARNINGAFTER` | `1.00:00:00` | See 7.1 |
 | `Health.ConsecutiveFailuresWarning` | `HIKYAKU_HEALTH_CONSECUTIVEFAILURESWARNING` | `5` | See 7.1 |
+| `Outbound.AllowHttp` | `HIKYAKU_OUTBOUND_ALLOWHTTP` | `false` | Allows plain HTTP destinations, for development only. See 5.5 |
+| `Outbound.AllowedNetworks` | `HIKYAKU_OUTBOUND_ALLOWEDNETWORKS_0`, `_1`, ... | none | CIDR networks deliveries may reach even though they're private, e.g. `10.20.0.0/16`. See 5.5 |
 
 #### Error queue guard
 
