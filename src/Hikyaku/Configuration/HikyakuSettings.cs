@@ -136,8 +136,7 @@ public sealed class ForwardedHeadersSettings : IValidatableObject
         }
     }
 
-    static string[] Split(string? value) =>
-        value?.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
+    static string[] Split(string? value) => SettingValues.Split(value);
 }
 
 /// <summary>See docs/design.md section 4.4.</summary>
@@ -375,19 +374,29 @@ public sealed class OutboundSettings : IValidatableObject
     /// <summary>Allows plain HTTP destinations. For development only.</summary>
     public bool AllowHttp { get; set; }
 
-    /// <summary>CIDR networks deliveries may reach even though they're private, e.g. <c>10.20.0.0/16</c>.</summary>
-    public List<string> AllowedNetworks { get; set; } = [];
+    /// <summary>
+    /// Networks deliveries may reach even though they're private, in CIDR notation, e.g. <c>10.20.0.0/16</c>, separated
+    /// by commas or semicolons, like ServiceControl's lists.
+    /// </summary>
+    public string? AllowedNetworks { get; set; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) =>
-        AllowedNetworks
+        SettingValues.Split(AllowedNetworks)
             .Where(network => !System.Net.IPNetwork.TryParse(network, out _))
-            .Select(network => new ValidationResult($"'{network}' is not a CIDR network, e.g. 10.20.0.0/16.", [nameof(AllowedNetworks)]));
+            .Select(network => new ValidationResult($"Outbound:AllowedNetworks has '{network}', which isn't a network in CIDR notation, such as 10.20.0.0/16.", [nameof(AllowedNetworks)]));
 
     public OutboundOptions ToOptions() => new()
     {
         AllowHttp = AllowHttp,
-        AllowedNetworks = [.. AllowedNetworks.Select(network => System.Net.IPNetwork.Parse(network))],
+        AllowedNetworks = [.. SettingValues.Split(AllowedNetworks).Select(network => System.Net.IPNetwork.Parse(network))],
     };
+}
+
+/// <summary>Settings with several values take them in one string, separated by commas or semicolons, as ServiceControl does.</summary>
+static class SettingValues
+{
+    public static string[] Split(string? value) =>
+        value?.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
 }
 
 [OptionsValidator]
