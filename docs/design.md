@@ -654,7 +654,7 @@ Common fields: name, enabled, include exception text, rate limit (count, window,
 A rule links a destination to a filter:
 
 - **Event types:** a multi-select from the table in section 2.
-- **Endpoint name:** optional; exact match or glob (`Sales.*`).
+- **Endpoint name:** optional; exact match or glob (`Sales.*`). Resolutions and edits carry only the failed message ID, so they take the endpoint recorded by the message's `MessageFailed` (3.3), and match the same rules as the failure. If the failure predates Hikyaku, the endpoint is unknown, and a rule with an endpoint pattern doesn't match.
 - **Minimum severity:** optional.
 
 An event goes to each destination that has at least one matching enabled rule, and **at most once per destination**, even when several rules match. The event handler caches rules in memory and invalidates the cache when the API changes them.

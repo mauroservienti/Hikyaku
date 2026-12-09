@@ -25,8 +25,9 @@ sealed class FailedMessageEventsHandler(NotificationFactory notifications, State
 
     public Task Handle(MessageEditedAndRetried message, IMessageHandlerContext context) => Lifecycle(context, notifications.Create(message));
 
-    /// <remarks>These events carry no timestamp, so a re-send is recognized by the last notified event type.</remarks>
-    Task Lifecycle(IMessageHandlerContext context, Notification notification) =>
-        notifier.NotifyIfChanged(context, notification, notification.FailedMessageId,
-            async (tracker, ct) => await tracker.FailedMessageEvent(notification.FailedMessageId!, notification.EventType, ct).ConfigureAwait(false) is not null);
+    /// <remarks>
+    /// These events carry no timestamp, so a re-send is recognized by the last notified event type. They carry no
+    /// endpoint either: the notifier adds the one recorded by the failure.
+    /// </remarks>
+    Task Lifecycle(IMessageHandlerContext context, Notification notification) => notifier.NotifyIfFailedMessageChanged(context, notification);
 }

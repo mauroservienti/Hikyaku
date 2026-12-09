@@ -128,6 +128,33 @@ public class DeliveryTests(DatabaseEngine engine)
     }
 
     [Test]
+    public async Task Sends_a_resolution_to_the_destinations_of_its_failure_by_endpoint()
+    {
+        scenario = await AcceptanceScenario.Start(engine);
+        var url = scenario.Receiver.UrlFor(204);
+        await scenario.AddWebhook(url, ["MessageFailed", "MessageFailureResolvedByRetry"], endpointPattern: "Sales*");
+        var failedMessageId = Guid.NewGuid().ToString();
+
+        // The resolution carries only the failed message ID: the endpoint comes from the failure
+        await scenario.Publish(MessageFailed(failedMessageId));
+        await scenario.WaitForDeliveryLog(entries => entries.Count > 0);
+        await scenario.Publish(new MessageFailureResolvedByRetry { FailedMessageId = failedMessageId, AlternativeFailedMessageIds = [] });
+        await scenario.WaitForDeliveryLog(entries => entries.Count > 1);
+
+        var resolution = scenario.Receiver.RequestsTo(url)
+            .Select(request => JsonDocument.Parse(request.Body).RootElement)
+            .Single(payload => payload.GetProperty("eventType").GetString() == "MessageFailureResolvedByRetry");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(resolution.GetProperty("failedMessageId").GetString(), Is.EqualTo(failedMessageId));
+            Assert.That(resolution.GetProperty("endpointName").GetString(), Is.EqualTo("Sales"));
+            Assert.That(resolution.GetProperty("messageType").GetString(), Is.EqualTo("Sales.Messages.PlaceOrder"));
+            Assert.That(resolution.GetProperty("title").GetString(), Is.EqualTo("Failed Sales.Messages.PlaceOrder in Sales was resolved by a retry"));
+        }
+    }
+
+    [Test]
     public async Task Stops_delivering_to_a_destination_once_it_is_disabled()
     {
         scenario = await AcceptanceScenario.Start(engine);
