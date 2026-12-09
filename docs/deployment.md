@@ -100,7 +100,7 @@ With the SQL Server transport and storage in the same database, one login can se
 
 ## Settings
 
-Settings are environment variables with the `HIKYAKU_` prefix, `_` between sections. A list setting takes an index after its name, also with single underscores: `HIKYAKU_OUTBOUND_ALLOWEDNETWORKS_0`, `HIKYAKU_OUTBOUND_ALLOWEDNETWORKS_1`. A double underscore, as in .NET's own environment variables, isn't recognized, and the setting is silently left out. Design section 4.2 lists the settings. The ones every deployment sets:
+Settings are environment variables with the `HIKYAKU_` prefix, `_` between sections. A setting with several values takes them in one string, separated by commas or semicolons, as in ServiceControl: `HIKYAKU_OUTBOUND_ALLOWEDNETWORKS=10.20.0.0/16,10.30.0.0/16`. A double underscore between sections, as in .NET's own environment variables, isn't recognized, and the setting is silently left out. Design section 4.2 lists the settings. The ones every deployment sets:
 
 | Variable | Example |
 | --- | --- |
@@ -140,8 +140,7 @@ The settings and defaults are ServiceControl's: forwarded headers are on, and tr
 Hikyaku delivers only over HTTPS, and refuses loopback, private, link-local (including cloud metadata), CGNAT and multicast addresses. It checks when it connects, so a public name that resolves to a private address is refused too (design section 5.5). Zapier destinations aren't affected. To deliver to a webhook receiver on the internal network, list the networks receivers live on:
 
 ```shell
-HIKYAKU_OUTBOUND_ALLOWEDNETWORKS_0=10.20.0.0/16
-HIKYAKU_OUTBOUND_ALLOWEDNETWORKS_1=fd00:1234::/48
+HIKYAKU_OUTBOUND_ALLOWEDNETWORKS=10.20.0.0/16,fd00:1234::/48
 ```
 
 Keep the list short: anyone who can edit destinations can then make Hikyaku call any address in those networks. `HIKYAKU_OUTBOUND_ALLOWHTTP=true` also allows plain HTTP, for development only: in production, receivers should use HTTPS, so notifications and their headers aren't sent in the clear.
