@@ -51,6 +51,11 @@ public static class PayloadRenderer
                 json.WriteNumber("messageCount", count);
             }
 
+            if (notification.SuppressedCount is { } suppressed)
+            {
+                json.WriteNumber("suppressedCount", suppressed);
+            }
+
             WriteIfPresent(json, "servicePulseUrl", ServicePulseLinks.For(notification, options.ServicePulseUrl)?.AbsoluteUri);
 
             if (notification.Test)

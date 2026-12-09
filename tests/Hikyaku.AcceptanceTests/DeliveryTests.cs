@@ -182,6 +182,55 @@ public class DeliveryTests(DatabaseEngine engine)
     }
 
     [Test]
+    public async Task Suppresses_deliveries_over_the_limit_and_reports_them_with_the_next_one()
+    {
+        scenario = await AcceptanceScenario.Start(engine);
+        var url = scenario.Receiver.UrlFor(204);
+        var destinationId = await scenario.AddWebhook(url, ["MessageFailed"], rateLimit: new { count = 1, window = "00:00:05", mode = "Suppress" });
+
+        await scenario.Publish(MessageFailed(Guid.NewGuid().ToString()), MessageFailed(Guid.NewGuid().ToString()), MessageFailed(Guid.NewGuid().ToString()));
+        var burst = await scenario.WaitForDeliveryLog(entries => entries.Count >= 3);
+
+        // The bucket refills one token per window
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        await scenario.Publish(MessageFailed(Guid.NewGuid().ToString()));
+        await scenario.WaitForDeliveryLog(entries => entries.Count(entry => entry.Outcome == DeliveryOutcome.Delivered) >= 2);
+
+        var payloads = scenario.Receiver.RequestsTo(url).Select(request => JsonDocument.Parse(request.Body).RootElement).ToList();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(burst.Select(entry => entry.Outcome), Is.EquivalentTo(new[] { DeliveryOutcome.Delivered, DeliveryOutcome.Suppressed, DeliveryOutcome.Suppressed }));
+            Assert.That(burst.Select(entry => entry.DestinationId), Is.All.EqualTo(destinationId));
+            Assert.That(payloads, Has.Count.EqualTo(2));
+            Assert.That(payloads[0].TryGetProperty("suppressedCount", out _), Is.False);
+            Assert.That(payloads[1].GetProperty("suppressedCount").GetInt32(), Is.EqualTo(2));
+        }
+    }
+
+    [Test]
+    public async Task Throttles_deliveries_over_the_limit_to_their_slots()
+    {
+        scenario = await AcceptanceScenario.Start(engine);
+        var url = scenario.Receiver.UrlFor(204);
+        await scenario.AddWebhook(url, ["MessageFailed"], rateLimit: new { count = 1, window = "00:00:02", mode = "Throttle" });
+
+        await scenario.Publish(MessageFailed(Guid.NewGuid().ToString()), MessageFailed(Guid.NewGuid().ToString()), MessageFailed(Guid.NewGuid().ToString()));
+        var log = await scenario.WaitForDeliveryLog(entries => entries.Count(entry => entry.Outcome == DeliveryOutcome.Delivered) >= 3);
+
+        var throttled = log.Where(entry => entry.Outcome == DeliveryOutcome.Throttled).OrderBy(entry => entry.ScheduledFor).ToList();
+        var delivered = log.Where(entry => entry.Outcome == DeliveryOutcome.Delivered).OrderBy(entry => entry.RecordedAt).ToList();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(throttled, Has.Count.EqualTo(2));
+            Assert.That(throttled[1].ScheduledFor - throttled[0].ScheduledFor, Is.EqualTo(TimeSpan.FromSeconds(2)).Within(TimeSpan.FromMilliseconds(500)), "slots are one window share apart");
+            Assert.That(delivered[2].RecordedAt - delivered[0].RecordedAt, Is.GreaterThanOrEqualTo(TimeSpan.FromSeconds(3.5)));
+            Assert.That(scenario.Receiver.RequestsTo(url), Has.Count.EqualTo(3));
+        }
+    }
+
+    [Test]
     public async Task Stops_delivering_to_a_destination_once_it_is_disabled()
     {
         scenario = await AcceptanceScenario.Start(engine);

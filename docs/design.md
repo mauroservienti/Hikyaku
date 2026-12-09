@@ -276,7 +276,7 @@ The saga keeps a **token bucket**: capacity N, refilled at N per window, which a
 2. **Token available:** takes it and sends the `ForwardNotification` immediately.
 3. **No token, `Throttle` mode:** the request takes the next free slot. Tokens can go negative: the deficit is the backlog, and the slot is `(1 - tokens) × window / N` from now. If the slot is within `MaxDelay` (default 24 hours), the saga takes the token and sends the `ForwardNotification` with `DelayDeliveryWith` until the slot, and the delivery log records `Throttled` with the scheduled time. Otherwise the delivery is suppressed, so a runaway storm can't grow the backlog forever.
 4. **No token, `Suppress` mode:** the delivery is recorded as `Suppressed`.
-5. Suppressed deliveries increment the suppressed count. The next delivery the saga sends carries it as `suppressedCount`, and the count resets.
+5. Suppressed deliveries increment the suppressed count. The next delivery the saga sends carries it as `suppressedCount`, and the count resets. Deliveries that follow no suppression don't have the field.
 
 Why a saga instead of counters checked by the delivery handler:
 
@@ -289,7 +289,8 @@ Why a saga instead of counters checked by the delivery handler:
 Details:
 
 - **The saga never calls a destination.** Its transaction is a few milliseconds long, so holding the row lock is cheap. A bulk action in ServicePulse that produces thousands of events for one destination is processed one request at a time for that destination, which is the point. Other destinations aren't affected.
-- **Idle sagas complete.** After each request, the saga makes sure an idle-check timeout is pending for one window later. When it fires and the bucket is full again, the saga completes and its row is deleted. A full bucket is the same state as a new saga, so nothing is lost, and changes to the limit take effect the next time a saga starts. No cleanup job is needed.
+- **Idle sagas complete.** After each request, the saga makes sure an idle-check timeout is pending for when the bucket will be full again. When it fires and the bucket is full, the saga completes and its row is deleted; otherwise it waits for the next one. A full bucket is the same state as a new saga, so nothing is lost. The exception is a suppressed count that no delivery has carried yet: the saga keeps it until the next delivery. No cleanup job is needed.
+- **Limit changes** take effect with the next request: each request carries the destination's current limit, and the bucket is capped at the new count.
 - **Disabled or deleted destinations.** A delivery scheduled before the change still arrives. The delivery handler already loads the destination to decrypt its URL. If it's gone or disabled, the delivery is recorded as `Skipped` and not sent.
 - **Ordering:** slots follow arrival order, but delayed delivery doesn't guarantee exact order. Each payload carries `occurredAt`, so receivers can sort.
 - **Receiver-side limits:** a `429` with `Retry-After` is honoured as a delayed retry (3.4) in both modes. Throttling avoids reaching that point. A retry doesn't take another token.
@@ -688,12 +689,12 @@ Zapier works best with flat JSON, so the payload is flat. Fields that don't appl
   "exceptionType": "System.TimeoutException",
   "exceptionMessage": "only if the destination opts in",
   "servicePulseUrl": "https://servicepulse.example.com/…",
-  "suppressedCount": 0,
+  "suppressedCount": 3,
   "source": "hikyaku"
 }
 ```
 
-Test notifications sent from the API (section 7) carry `"test": true`; real ones don't have the field. The schema is versioned. Breaking changes bump `schemaVersion`, and each destination stays pinned to the version it was created with until an admin changes it.
+`suppressedCount` appears only on a delivery that follows deliveries the destination's rate limit suppressed (3.5). Test notifications sent from the API (section 7) carry `"test": true`; real ones don't have the field. The schema is versioned. Breaking changes bump `schemaVersion`, and each destination stays pinned to the version it was created with until an admin changes it.
 
 ### 6.4 ServicePulse links
 

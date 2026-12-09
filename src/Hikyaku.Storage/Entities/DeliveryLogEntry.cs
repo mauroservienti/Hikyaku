@@ -23,6 +23,9 @@ public sealed class DeliveryLogEntry
 
     public string? ErrorCategory { get; set; }
 
+    /// <summary><see cref="DeliveryOutcome.Throttled"/> only: when the delivery is scheduled to go out.</summary>
+    public DateTimeOffset? ScheduledFor { get; set; }
+
     public DateTimeOffset RecordedAt { get; set; }
 }
 

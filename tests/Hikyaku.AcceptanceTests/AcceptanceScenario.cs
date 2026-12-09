@@ -126,7 +126,7 @@ sealed class AcceptanceScenario : IAsyncDisposable
     /// <summary>
     /// Adds an enabled webhook destination with one rule for <paramref name="eventTypes"/>, through the API.
     /// </summary>
-    public async Task<Guid> AddWebhook(Uri url, string[] eventTypes, string? signingSecret = null, IReadOnlyDictionary<string, string>? headers = null, string? endpointPattern = null)
+    public async Task<Guid> AddWebhook(Uri url, string[] eventTypes, string? signingSecret = null, IReadOnlyDictionary<string, string>? headers = null, string? endpointPattern = null, object? rateLimit = null)
     {
         var destination = await Send(HttpMethod.Post, "/api/destinations", new
         {
@@ -135,6 +135,7 @@ sealed class AcceptanceScenario : IAsyncDisposable
             url = url.AbsoluteUri,
             signingSecret,
             headers,
+            rateLimit,
         });
         var destinationId = destination.GetProperty("id").GetGuid();
 

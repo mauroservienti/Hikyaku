@@ -1,4 +1,5 @@
 using Hikyaku.Delivery;
+using Hikyaku.Messaging.RateLimiting;
 using Hikyaku.Storage;
 
 namespace Hikyaku.Messaging.ServiceControlEvents;
@@ -99,10 +100,15 @@ sealed partial class StateChangeNotifier(HandlerStorage storage, RuleCache rules
     async Task Notify(IMessageHandlerContext context, Notification notification)
     {
         var destinations = RuleMatcher.Match(notification, await rules.Get(context.CancellationToken).ConfigureAwait(false));
+        var rateLimits = await rules.GetRateLimits(context.CancellationToken).ConfigureAwait(false);
 
         foreach (var destinationId in destinations)
         {
-            await context.SendLocal(new ForwardNotification { DestinationId = destinationId, Notification = notification }).ConfigureAwait(false);
+            // A rate-limited destination's saga decides when the delivery goes out (section 3.5)
+            object message = rateLimits.TryGetValue(destinationId, out var rateLimit)
+                ? new RequestDelivery { DestinationId = destinationId, Notification = notification, RateLimit = rateLimit }
+                : new ForwardNotification { DestinationId = destinationId, Notification = notification };
+            await context.SendLocal(message).ConfigureAwait(false);
         }
 
         LogNotify(logger, notification.EventType, notification.FailedMessageId ?? notification.CustomCheckId ?? notification.EndpointName, notification.NotificationId, destinations.Count);

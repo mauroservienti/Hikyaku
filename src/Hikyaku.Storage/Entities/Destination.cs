@@ -41,14 +41,17 @@ public sealed class Destination
 public sealed record RateLimit(int Count, TimeSpan Window, RateLimitMode Mode, TimeSpan? MaxDelay);
 
 /// <summary>What happens to a delivery over the limit, see docs/design.md section 3.5.</summary>
-/// <remarks>Stored by name: values can be reordered or added, but not renamed.</remarks>
+/// <remarks>
+/// Stored by name, so values can't be renamed. The values are explicit because they also travel as numbers in queued
+/// messages: never change one.
+/// </remarks>
 public enum RateLimitMode
 {
     /// <summary>Recorded as suppressed and not sent; the next delivery carries the count.</summary>
-    Suppress,
+    Suppress = 0,
 
     /// <summary>Deferred until the limit allows.</summary>
-    Throttle,
+    Throttle = 1,
 }
 
 /// <remarks>Stored by name: values can be reordered or added, but not renamed.</remarks>

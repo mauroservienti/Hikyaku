@@ -1,6 +1,7 @@
 using Hikyaku.Configuration;
 using Hikyaku.Delivery;
 using Hikyaku.Storage;
+using Hikyaku.Storage.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hikyaku.Messaging;
@@ -17,11 +18,18 @@ sealed partial class RuleCache(HikyakuSettings settings, StorageConnectionFactor
     readonly SemaphoreSlim loading = new(1, 1);
     volatile Snapshot? current;
 
-    public async ValueTask<IReadOnlyList<DestinationRules>> Get(CancellationToken cancellationToken = default)
+    public async ValueTask<IReadOnlyList<DestinationRules>> Get(CancellationToken cancellationToken = default) =>
+        (await GetSnapshot(cancellationToken).ConfigureAwait(false)).Destinations;
+
+    /// <summary>The rate limits of the enabled destinations that have one, see docs/design.md section 3.5.</summary>
+    public async ValueTask<IReadOnlyDictionary<Guid, RateLimit>> GetRateLimits(CancellationToken cancellationToken = default) =>
+        (await GetSnapshot(cancellationToken).ConfigureAwait(false)).RateLimits;
+
+    async ValueTask<Snapshot> GetSnapshot(CancellationToken cancellationToken)
     {
         if (current is { } snapshot && !IsExpired(snapshot))
         {
-            return snapshot.Destinations;
+            return snapshot;
         }
 
         await loading.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -29,12 +37,12 @@ sealed partial class RuleCache(HikyakuSettings settings, StorageConnectionFactor
         {
             if (current is { } loaded && !IsExpired(loaded))
             {
-                return loaded.Destinations;
+                return loaded;
             }
 
-            var destinations = await Load(cancellationToken).ConfigureAwait(false);
-            current = new Snapshot(destinations, timeProvider.GetUtcNow());
-            return destinations;
+            var fresh = await Load(cancellationToken).ConfigureAwait(false);
+            current = fresh;
+            return fresh;
         }
         finally
         {
@@ -48,7 +56,7 @@ sealed partial class RuleCache(HikyakuSettings settings, StorageConnectionFactor
 
     bool IsExpired(Snapshot snapshot) => timeProvider.GetUtcNow() - snapshot.LoadedAt > MaxAge;
 
-    async Task<IReadOnlyList<DestinationRules>> Load(CancellationToken cancellationToken)
+    async Task<Snapshot> Load(CancellationToken cancellationToken)
     {
         await using var connection = storage.CreateConnection();
         await using var db = HikyakuDbContext.Create(storage.Engine, settings.Database.Schema, connection, commandTimeout: settings.Database.CommandTimeout);
@@ -59,12 +67,16 @@ sealed partial class RuleCache(HikyakuSettings settings, StorageConnectionFactor
             .Select(d => new
             {
                 d.Id,
+                d.RateLimit,
                 Rules = d.Rules.Where(r => r.Enabled).Select(r => new { r.Id, r.EventTypes, r.EndpointPattern, r.MinimumSeverity }).ToList(),
             })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return [.. rows.Select(d => new DestinationRules(d.Id, [.. d.Rules.Select(r => ToFilter(r.Id, r.EventTypes, r.EndpointPattern, r.MinimumSeverity)).OfType<RuleFilter>()]))];
+        return new Snapshot(
+            [.. rows.Select(d => new DestinationRules(d.Id, [.. d.Rules.Select(r => ToFilter(r.Id, r.EventTypes, r.EndpointPattern, r.MinimumSeverity)).OfType<RuleFilter>()]))],
+            rows.Where(d => d.RateLimit is not null).ToDictionary(d => d.Id, d => d.RateLimit!),
+            timeProvider.GetUtcNow());
     }
 
     RuleFilter? ToFilter(Guid ruleId, List<string> eventTypes, string? endpointPattern, string? minimumSeverity)
@@ -87,5 +99,5 @@ sealed partial class RuleCache(HikyakuSettings settings, StorageConnectionFactor
     [LoggerMessage(Level = LogLevel.Warning, Message = "Rule {RuleId} has an unknown minimum severity '{MinimumSeverity}' and is ignored")]
     static partial void LogInvalidSeverity(ILogger logger, Guid ruleId, string minimumSeverity);
 
-    sealed record Snapshot(IReadOnlyList<DestinationRules> Destinations, DateTimeOffset LoadedAt);
+    sealed record Snapshot(IReadOnlyList<DestinationRules> Destinations, IReadOnlyDictionary<Guid, RateLimit> RateLimits, DateTimeOffset LoadedAt);
 }

@@ -117,5 +117,17 @@ public class PayloadRendererTests
         }
     }
 
+    [Test]
+    public void Reports_the_deliveries_the_rate_limit_suppressed_before_this_one()
+    {
+        var options = new PayloadOptions(IncludeExceptionText: false, null);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Parse(PayloadRenderer.Render(Failure with { SuppressedCount = 4 }, options)).GetProperty("suppressedCount").GetInt32(), Is.EqualTo(4));
+            Assert.That(Parse(PayloadRenderer.Render(Failure, options)).TryGetProperty("suppressedCount", out _), Is.False);
+        }
+    }
+
     static JsonElement Parse(byte[] json) => JsonDocument.Parse(json).RootElement;
 }
