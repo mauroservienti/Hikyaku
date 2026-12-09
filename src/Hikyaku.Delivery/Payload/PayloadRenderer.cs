@@ -72,8 +72,8 @@ public static class PayloadRenderer
         nameof(HeartbeatRestored) => $"{Instance(notification)} is sending heartbeats again",
         nameof(CustomCheckFailed) => $"Custom check '{notification.CustomCheckId}' failed in {notification.EndpointName ?? "an endpoint"}",
         nameof(CustomCheckSucceeded) => $"Custom check '{notification.CustomCheckId}' succeeded in {notification.EndpointName ?? "an endpoint"}",
-        nameof(FailedMessagesArchived) => $"{Messages(notification.MessageCount)} archived",
-        nameof(FailedMessagesUnArchived) => $"{Messages(notification.MessageCount)} restored from the archive",
+        nameof(FailedMessagesArchived) => $"{Messages(notification)} archived",
+        nameof(FailedMessagesUnArchived) => $"{Messages(notification)} restored from the archive",
         nameof(MessageFailureResolvedByRetry) => $"{FailedMessage(notification)} was resolved by a retry",
         nameof(MessageFailureResolvedManually) => $"{FailedMessage(notification)} was marked as resolved",
         nameof(MessageEditedAndRetried) => $"{FailedMessage(notification)} was edited and retried",
@@ -93,7 +93,11 @@ public static class PayloadRenderer
         _ => $"Failed message {notification.FailedMessageId}",
     };
 
-    static string Messages(int? count) => count == 1 ? "1 failed message" : $"{count ?? 0} failed messages";
+    static string Messages(Notification notification)
+    {
+        var count = notification.MessageCount == 1 ? "1 failed message" : $"{notification.MessageCount ?? 0} failed messages";
+        return notification.EndpointName is { } endpoint ? $"{count} from {endpoint}" : count;
+    }
 
     static void WriteIfPresent(Utf8JsonWriter json, string name, string? value)
     {

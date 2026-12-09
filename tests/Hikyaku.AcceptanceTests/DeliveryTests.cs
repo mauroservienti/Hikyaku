@@ -155,6 +155,33 @@ public class DeliveryTests(DatabaseEngine engine)
     }
 
     [Test]
+    public async Task Sends_the_archived_messages_of_each_endpoint_to_its_destinations()
+    {
+        scenario = await AcceptanceScenario.Start(engine);
+        var url = scenario.Receiver.UrlFor(204);
+        await scenario.AddWebhook(url, ["FailedMessagesArchived"], endpointPattern: "Sales*");
+        var sales = Guid.NewGuid().ToString();
+        var billing = Guid.NewGuid().ToString();
+
+        await scenario.Publish(MessageFailed(sales), MessageFailed(billing, endpoint: "Billing"));
+        await scenario.WaitUntilIdle();
+        await scenario.Publish(new FailedMessagesArchived { FailedMessagesIds = [sales, billing] });
+        await scenario.WaitForDeliveryLog(entries => entries.Count > 0);
+        await scenario.WaitUntilIdle();
+
+        var requests = scenario.Receiver.RequestsTo(url);
+        var payload = JsonDocument.Parse(requests.Single().Body).RootElement;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(requests, Has.Count.EqualTo(1), "the Billing message doesn't match the Sales* rule");
+            Assert.That(payload.GetProperty("endpointName").GetString(), Is.EqualTo("Sales"));
+            Assert.That(payload.GetProperty("messageCount").GetInt32(), Is.EqualTo(1));
+            Assert.That(payload.GetProperty("title").GetString(), Is.EqualTo("1 failed message from Sales archived"));
+        }
+    }
+
+    [Test]
     public async Task Stops_delivering_to_a_destination_once_it_is_disabled()
     {
         scenario = await AcceptanceScenario.Start(engine);
@@ -245,14 +272,14 @@ public class DeliveryTests(DatabaseEngine engine)
         }
     }
 
-    internal static MessageFailed MessageFailed(string failedMessageId, DateTime? failedAt = null) => new()
+    internal static MessageFailed MessageFailed(string failedMessageId, DateTime? failedAt = null, string endpoint = "Sales") => new()
     {
         FailedMessageId = failedMessageId,
         MessageType = "Sales.Messages.PlaceOrder",
         NumberOfProcessingAttempts = 1,
         Status = ServiceControl.Contracts.MessageFailed.MessageStatus.Failed,
         SendingEndpoint = new ServiceControl.Contracts.MessageFailed.Endpoint { Name = "Website", Host = "web-01", HostId = Guid.NewGuid() },
-        ProcessingEndpoint = new ServiceControl.Contracts.MessageFailed.Endpoint { Name = "Sales", Host = "sales-01", HostId = Guid.NewGuid() },
+        ProcessingEndpoint = new ServiceControl.Contracts.MessageFailed.Endpoint { Name = endpoint, Host = $"{endpoint.ToLowerInvariant()}-01", HostId = Guid.NewGuid() },
         FailureDetails = new ServiceControl.Contracts.MessageFailed.FailureInfo
         {
             AddressOfFailingEndpoint = "Sales@sales-01",

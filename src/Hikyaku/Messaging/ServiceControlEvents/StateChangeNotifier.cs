@@ -64,8 +64,10 @@ sealed partial class StateChangeNotifier(HandlerStorage storage, RuleCache rules
     }
 
     /// <summary>
-    /// Archive and unarchive events list many failed messages: the event is notified with the number that changed,
-    /// or skipped when none did.
+    /// Archive and unarchive events list many failed messages, possibly from several endpoints: the event is notified
+    /// once per endpoint, with the number of its messages that changed, so rules with an endpoint pattern match as they
+    /// do for the failures. Messages whose failure predates Hikyaku make one notification without an endpoint. The
+    /// event is skipped when no message changed.
     /// </summary>
     public async Task NotifyIfAnyChanged(IMessageHandlerContext context, Notification notification, string[] failedMessageIds)
     {
@@ -74,15 +76,24 @@ sealed partial class StateChangeNotifier(HandlerStorage storage, RuleCache rules
         ArgumentNullException.ThrowIfNull(failedMessageIds);
 
         await using var db = storage.CreateDbContext(context);
-        var changed = await new SubjectStateTracker(db, timeProvider).FailedMessagesEvent(failedMessageIds, notification.EventType, context.CancellationToken).ConfigureAwait(false);
+        var changes = await new SubjectStateTracker(db, timeProvider).FailedMessagesEvent(failedMessageIds, notification.EventType, context.CancellationToken).ConfigureAwait(false);
 
-        if (changed == 0)
+        if (changes.Count == 0)
         {
             LogDuplicateBatch(logger, notification.EventType, failedMessageIds.Length);
             return;
         }
 
-        await Notify(context, notification with { MessageCount = changed }).ConfigureAwait(false);
+        for (var i = 0; i < changes.Count; i++)
+        {
+            // Each notification needs its own ID, the receivers' idempotency key
+            await Notify(context, notification with
+            {
+                NotificationId = i == 0 ? notification.NotificationId : Guid.NewGuid(),
+                EndpointName = changes[i].EndpointName,
+                MessageCount = changes[i].Count,
+            }).ConfigureAwait(false);
+        }
     }
 
     async Task Notify(IMessageHandlerContext context, Notification notification)

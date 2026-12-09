@@ -139,8 +139,8 @@ public class SubjectStateTrackerTests(DatabaseEngine engine)
     {
         var moved = new FailedMessageOrigin("Sales.V2", "Sales.Messages.PlaceOrder");
         await Track(t => t.MessageFailed("f-1", T1, Sales));
-        await Track(t => t.FailedMessagesEvent(["f-1"], "FailedMessagesArchived"));
-        await Track(t => t.FailedMessagesEvent(["f-1"], "FailedMessagesUnArchived"));
+        await CountChanged(["f-1"], "FailedMessagesArchived");
+        await CountChanged(["f-1"], "FailedMessagesUnArchived");
 
         using (Assert.EnterMultipleScope())
         {
@@ -156,11 +156,30 @@ public class SubjectStateTrackerTests(DatabaseEngine engine)
     {
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(await Track(t => t.FailedMessagesEvent(["a", "b", "b"], "FailedMessagesArchived")), Is.EqualTo(2));
-            Assert.That(await Track(t => t.FailedMessagesEvent(["a", "b"], "FailedMessagesArchived")), Is.Zero);
-            Assert.That(await Track(t => t.FailedMessagesEvent(["a"], "FailedMessagesUnArchived")), Is.EqualTo(1));
-            Assert.That(await Track(t => t.FailedMessagesEvent(["a", "b", "c"], "FailedMessagesArchived")), Is.EqualTo(2));
+            Assert.That(await CountChanged(["a", "b", "b"], "FailedMessagesArchived"), Is.EqualTo(2));
+            Assert.That(await CountChanged(["a", "b"], "FailedMessagesArchived"), Is.Zero);
+            Assert.That(await CountChanged(["a"], "FailedMessagesUnArchived"), Is.EqualTo(1));
+            Assert.That(await CountChanged(["a", "b", "c"], "FailedMessagesArchived"), Is.EqualTo(2));
         }
+    }
+
+    [Test]
+    public async Task Groups_the_archived_messages_that_changed_by_the_endpoint_they_failed_in()
+    {
+        var billing = new FailedMessageOrigin("Billing", "Billing.Messages.ChargeCard");
+        await Track(t => t.MessageFailed("s-1", T1, Sales));
+        await Track(t => t.MessageFailed("s-2", T1, Sales));
+        await Track(t => t.MessageFailed("b-1", T1, billing));
+        await CountChanged(["s-2"], "FailedMessagesArchived");
+
+        var changes = await Track(t => t.FailedMessagesEvent(["s-1", "s-2", "b-1", "unknown"], "FailedMessagesArchived"));
+
+        Assert.That(changes, Is.EqualTo(new[]
+        {
+            new FailedMessagesChange(null, 1),
+            new FailedMessagesChange("Billing", 1),
+            new FailedMessagesChange("Sales", 1),
+        }));
     }
 
     [Test]
@@ -170,9 +189,9 @@ public class SubjectStateTrackerTests(DatabaseEngine engine)
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(await Track(t => t.FailedMessagesEvent(ids, "FailedMessagesArchived")), Is.EqualTo(5000));
-            Assert.That(await Track(t => t.FailedMessagesEvent(ids, "FailedMessagesUnArchived")), Is.EqualTo(5000));
-            Assert.That(await Track(t => t.FailedMessagesEvent(ids, "FailedMessagesUnArchived")), Is.Zero);
+            Assert.That(await CountChanged(ids, "FailedMessagesArchived"), Is.EqualTo(5000));
+            Assert.That(await CountChanged(ids, "FailedMessagesUnArchived"), Is.EqualTo(5000));
+            Assert.That(await CountChanged(ids, "FailedMessagesUnArchived"), Is.Zero);
         }
     }
 
@@ -213,6 +232,9 @@ public class SubjectStateTrackerTests(DatabaseEngine engine)
 
         Assert.That(await Track(t => t.MessageFailed("f-1", T1, Sales)), Is.True);
     }
+
+    async Task<int> CountChanged(IEnumerable<string> failedMessageIds, string eventType) =>
+        (await Track(t => t.FailedMessagesEvent(failedMessageIds, eventType))).Sum(change => change.Count);
 
     async Task<bool> IsLifecycleChange(string failedMessageId, string eventType) =>
         await Track(t => t.FailedMessageEvent(failedMessageId, eventType)) is not null;

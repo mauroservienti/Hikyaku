@@ -103,5 +103,19 @@ public class PayloadRendererTests
         Assert.That(payload.GetProperty("title").GetString(), Is.EqualTo(title));
     }
 
+    [Test]
+    public void Names_the_endpoint_of_archived_messages_when_it_is_known()
+    {
+        var archived = new Notification { EventType = "FailedMessagesArchived", Severity = Severity.Info, MessageCount = 1, EndpointName = "Sales" };
+
+        var payload = Parse(PayloadRenderer.Render(archived, new PayloadOptions(IncludeExceptionText: false, null)));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(payload.GetProperty("endpointName").GetString(), Is.EqualTo("Sales"));
+            Assert.That(payload.GetProperty("title").GetString(), Is.EqualTo("1 failed message from Sales archived"));
+        }
+    }
+
     static JsonElement Parse(byte[] json) => JsonDocument.Parse(json).RootElement;
 }

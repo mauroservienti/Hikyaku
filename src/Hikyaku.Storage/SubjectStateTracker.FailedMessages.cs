@@ -50,24 +50,26 @@ public sealed partial class SubjectStateTracker
 
     /// <summary>
     /// Archived and unarchived: the rule of <see cref="FailedMessageEvent"/> for every listed ID, in set-based
-    /// statements. Returns how many IDs changed; zero means the event is a duplicate.
+    /// statements. Returns how many IDs changed per endpoint the messages failed in, with a null endpoint for failures
+    /// that predate Hikyaku; no groups means the event is a duplicate.
     /// </summary>
-    public async Task<int> FailedMessagesEvent(IEnumerable<string> failedMessageIds, string eventType, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<FailedMessagesChange>> FailedMessagesEvent(IEnumerable<string> failedMessageIds, string eventType, CancellationToken cancellationToken = default)
     {
         var ids = failedMessageIds.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
         if (ids.Count == 0)
         {
-            return 0;
+            return [];
         }
 
         var existing = await db.SubjectStates
             .AsNoTracking()
             .Where(s => s.Kind == FailedMessageKind && ids.Contains(s.SubjectKey))
-            .Select(s => new { s.SubjectKey, s.LastEventType })
+            .Select(s => new { s.SubjectKey, s.LastEventType, s.EndpointName })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        var changed = existing.Where(s => s.LastEventType != eventType).Select(s => s.SubjectKey).ToList();
+        var changedStates = existing.Where(s => s.LastEventType != eventType).ToList();
+        var changed = changedStates.Select(s => s.SubjectKey).ToList();
         var known = existing.Select(s => s.SubjectKey).ToHashSet(StringComparer.Ordinal);
         var added = ids.Where(id => !known.Contains(id)).ToList();
         var now = timeProvider.GetUtcNow();
@@ -98,7 +100,12 @@ public sealed partial class SubjectStateTracker
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        return changed.Count + added.Count;
+        return [.. changedStates
+            .Select(s => s.EndpointName)
+            .Concat(added.Select(_ => (string?)null))
+            .GroupBy(endpoint => endpoint, StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => new FailedMessagesChange(group.Key, group.Count()))];
     }
 }
 
@@ -110,3 +117,6 @@ public sealed record FailedMessageOrigin(string? EndpointName, string? MessageTy
 {
     public static readonly FailedMessageOrigin Unknown = new(null, null);
 }
+
+/// <summary>How many of the messages in an archive or unarchive event changed state, among those that failed in one endpoint.</summary>
+public sealed record FailedMessagesChange(string? EndpointName, int Count);

@@ -203,7 +203,7 @@ Rules, applied before fan-out:
 | --- | --- | --- |
 | `MessageFailed` | `TimeOfFailure` is newer than the stored `Generation`, or there's no row. Set `Generation = TimeOfFailure`, `LastEventType = MessageFailed`, and the processing endpoint and message type | Duplicate or stale: skip |
 | `MessageFailureResolvedByRetry`, `MessageFailureResolvedManually`, `MessageEditedAndRetried` | `LastEventType` differs from this event, or there's no row. Set `LastEventType` | Same event within the same failure generation: skip |
-| `FailedMessagesArchived`, `FailedMessagesUnArchived` | The rule above holds for **at least one** of the listed IDs. Update every listed ID; `MessageCount` is the number of IDs that changed | No ID changed: skip |
+| `FailedMessagesArchived`, `FailedMessagesUnArchived` | The rule above holds for **at least one** of the listed IDs. Update every listed ID. Notify once per endpoint the changed messages failed in, with `EndpointName` and `MessageCount`, the number of its IDs that changed; IDs whose failure predates Hikyaku make one notification without an endpoint | No ID changed: skip |
 | `HeartbeatStopped`, `HeartbeatRestored` | `DetectedAt` / `RestoredAt` is newer than `LastEventAt`, or there's no row | Duplicate or stale: skip |
 | `CustomCheckFailed`, `CustomCheckSucceeded` | `FailedAt` / `SucceededAt` is newer than `LastEventAt`, or there's no row | Duplicate or stale: skip |
 
@@ -654,7 +654,7 @@ Common fields: name, enabled, include exception text, rate limit (count, window,
 A rule links a destination to a filter:
 
 - **Event types:** a multi-select from the table in section 2.
-- **Endpoint name:** optional; exact match or glob (`Sales.*`). Resolutions and edits carry only the failed message ID, so they take the endpoint recorded by the message's `MessageFailed` (3.3), and match the same rules as the failure. If the failure predates Hikyaku, the endpoint is unknown, and a rule with an endpoint pattern doesn't match.
+- **Endpoint name:** optional; exact match or glob (`Sales.*`). Resolutions and edits carry only the failed message ID, so they take the endpoint recorded by the message's `MessageFailed` (3.3), and match the same rules as the failure. Archive and unarchive events are notified once per endpoint, for the same reason. If the failure predates Hikyaku, the endpoint is unknown, and a rule with an endpoint pattern doesn't match.
 - **Minimum severity:** optional.
 
 An event goes to each destination that has at least one matching enabled rule, and **at most once per destination**, even when several rules match. The event handler caches rules in memory and invalidates the cache when the API changes them.
