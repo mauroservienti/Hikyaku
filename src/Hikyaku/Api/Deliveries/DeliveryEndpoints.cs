@@ -87,8 +87,9 @@ sealed record DeliveryResponse(
     int Attempt,
     int? HttpStatus,
     int? DurationMs,
-    string? ErrorCategory)
+    string? ErrorCategory,
+    DateTimeOffset? ScheduledFor)
 {
     public static DeliveryResponse From(DeliveryLogEntry entry) =>
-        new(entry.Id, entry.RecordedAt, entry.NotificationId, entry.DestinationId, entry.EventType, entry.Outcome, entry.Attempt, entry.HttpStatus, entry.DurationMs, entry.ErrorCategory);
+        new(entry.Id, entry.RecordedAt, entry.NotificationId, entry.DestinationId, entry.EventType, entry.Outcome, entry.Attempt, entry.HttpStatus, entry.DurationMs, entry.ErrorCategory, entry.ScheduledFor);
 }

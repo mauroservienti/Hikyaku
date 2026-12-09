@@ -23,6 +23,8 @@ export interface Delivery {
   httpStatus: number | null
   durationMs: number | null
   errorCategory: string | null
+  /** Throttled deliveries: when the delivery is scheduled to go out. */
+  scheduledFor: string | null
 }
 
 export interface AuditLogEntry {

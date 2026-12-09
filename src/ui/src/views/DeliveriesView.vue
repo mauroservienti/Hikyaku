@@ -9,7 +9,7 @@ import LogResults from '../components/LogResults.vue'
 import LogTimestamp from '../components/LogTimestamp.vue'
 import TimeRangeField from '../components/TimeRangeField.vue'
 import { useRouteQuery } from '../routeQuery'
-import { defaultTimeRange, resolveRange } from '../time'
+import { defaultTimeRange, formatTime, resolveRange } from '../time'
 
 const api = useApi()
 const destinations = ref<Destination[]>([])
@@ -85,6 +85,7 @@ onMounted(async () => {
         <td>{{ delivery.eventType }}</td>
         <td :class="`outcome-${delivery.outcome}`">
           {{ delivery.outcome }}<span v-if="delivery.errorCategory" class="muted"> ({{ delivery.errorCategory }})</span>
+          <span v-if="delivery.scheduledFor" class="muted"> until {{ formatTime(delivery.scheduledFor) }}</span>
         </td>
         <td>{{ delivery.httpStatus ?? '' }}</td>
         <td>{{ delivery.durationMs === null ? '' : `${delivery.durationMs} ms` }}</td>

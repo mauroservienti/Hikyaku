@@ -129,6 +129,7 @@ onUnmounted(() => clearInterval(timer))
             <th>Failures in a row</th>
             <th>Last hour</th>
             <th>Last 24 hours</th>
+            <th>Throttled, waiting</th>
           </tr>
         </thead>
         <tbody>
@@ -144,6 +145,7 @@ onUnmounted(() => clearInterval(timer))
             </td>
             <td>{{ describeCounts(destination.lastHour) }}</td>
             <td>{{ describeCounts(destination.last24Hours) }}</td>
+            <td>{{ destination.waiting === 0 ? '' : `${destination.waiting} until ${formatTime(destination.waitingUntil)}` }}</td>
           </tr>
         </tbody>
       </table>
