@@ -193,7 +193,7 @@ The event handler keeps the last notified state of each **subject** in a `Subjec
 
 | Subject | Key | State kept |
 | --- | --- | --- |
-| Failed message | `FailedMessageId` | `Generation`: `TimeOfFailure` of the latest `MessageFailed` seen; `LastEventType` |
+| Failed message | `FailedMessageId` | `Generation`: `TimeOfFailure` of the latest `MessageFailed` seen; `LastEventType`; `EndpointName` and `MessageType` from that `MessageFailed` |
 | Endpoint instance | `EndpointName` + `HostId` | `LastEventType` (stopped or restored), `LastEventAt` |
 | Custom check | `CustomCheckId` + `HostId` | `LastEventType` (failed or succeeded), `LastEventAt` |
 
@@ -201,7 +201,7 @@ Rules, applied before fan-out:
 
 | Event | Notify when | Otherwise |
 | --- | --- | --- |
-| `MessageFailed` | `TimeOfFailure` is newer than the stored `Generation`, or there's no row. Set `Generation = TimeOfFailure`, `LastEventType = MessageFailed` | Duplicate or stale: skip |
+| `MessageFailed` | `TimeOfFailure` is newer than the stored `Generation`, or there's no row. Set `Generation = TimeOfFailure`, `LastEventType = MessageFailed`, and the processing endpoint and message type | Duplicate or stale: skip |
 | `MessageFailureResolvedByRetry`, `MessageFailureResolvedManually`, `MessageEditedAndRetried` | `LastEventType` differs from this event, or there's no row. Set `LastEventType` | Same event within the same failure generation: skip |
 | `FailedMessagesArchived`, `FailedMessagesUnArchived` | The rule above holds for **at least one** of the listed IDs. Update every listed ID; `MessageCount` is the number of IDs that changed | No ID changed: skip |
 | `HeartbeatStopped`, `HeartbeatRestored` | `DetectedAt` / `RestoredAt` is newer than `LastEventAt`, or there's no row | Duplicate or stale: skip |

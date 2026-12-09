@@ -9,10 +9,13 @@ public sealed partial class SubjectStateTracker
     const string MessageFailedEventType = "MessageFailed";
 
     /// <summary>
-    /// <c>MessageFailed</c>: notify when <paramref name="timeOfFailure"/> starts a newer failure generation.
+    /// <c>MessageFailed</c>: notify when <paramref name="timeOfFailure"/> starts a newer failure generation. Records where
+    /// the message failed, for the events that follow it.
     /// </summary>
-    public async Task<bool> MessageFailed(string failedMessageId, DateTimeOffset timeOfFailure, CancellationToken cancellationToken = default)
+    public async Task<bool> MessageFailed(string failedMessageId, DateTimeOffset timeOfFailure, FailedMessageOrigin origin, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(origin);
+
         timeOfFailure = ToStoredPrecision(timeOfFailure);
         var state = await Find(FailedMessageKind, failedMessageId, cancellationToken).ConfigureAwait(false);
         if (state is not null && state.Generation >= timeOfFailure)
@@ -20,26 +23,29 @@ public sealed partial class SubjectStateTracker
             return false;
         }
 
-        Upsert(state, FailedMessageKind, failedMessageId, MessageFailedEventType, generation: timeOfFailure, lastEventAt: null);
+        state = Upsert(state, FailedMessageKind, failedMessageId, MessageFailedEventType, generation: timeOfFailure, lastEventAt: null);
+        state.EndpointName = origin.EndpointName;
+        state.MessageType = origin.MessageType;
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return true;
     }
 
     /// <summary>
     /// Resolved by retry, resolved manually, edited and retried: notify when the failed message's last notified event
-    /// differs from this one.
+    /// differs from this one. These events carry only the failed message ID, so a change returns where the message
+    /// failed, as recorded by its <c>MessageFailed</c>; null means the event is a duplicate.
     /// </summary>
-    public async Task<bool> FailedMessageEvent(string failedMessageId, string eventType, CancellationToken cancellationToken = default)
+    public async Task<FailedMessageOrigin?> FailedMessageEvent(string failedMessageId, string eventType, CancellationToken cancellationToken = default)
     {
         var state = await Find(FailedMessageKind, failedMessageId, cancellationToken).ConfigureAwait(false);
         if (state is not null && state.LastEventType == eventType)
         {
-            return false;
+            return null;
         }
 
-        Upsert(state, FailedMessageKind, failedMessageId, eventType, generation: state?.Generation, lastEventAt: null);
+        state = Upsert(state, FailedMessageKind, failedMessageId, eventType, generation: state?.Generation, lastEventAt: null);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return true;
+        return new FailedMessageOrigin(state.EndpointName, state.MessageType);
     }
 
     /// <summary>
@@ -94,4 +100,13 @@ public sealed partial class SubjectStateTracker
 
         return changed.Count + added.Count;
     }
+}
+
+/// <summary>
+/// Where a failed message failed: the endpoint and the message type from its <c>MessageFailed</c>. Both are null when
+/// the failure predates Hikyaku, or ServiceControl didn't report them.
+/// </summary>
+public sealed record FailedMessageOrigin(string? EndpointName, string? MessageType)
+{
+    public static readonly FailedMessageOrigin Unknown = new(null, null);
 }

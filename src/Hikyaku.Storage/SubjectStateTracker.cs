@@ -38,12 +38,12 @@ public sealed partial class SubjectStateTracker(HikyakuDbContext db, TimeProvide
     Task<SubjectState?> Find(string kind, string key, CancellationToken cancellationToken) =>
         db.SubjectStates.SingleOrDefaultAsync(s => s.Kind == kind && s.SubjectKey == key, cancellationToken);
 
-    void Upsert(SubjectState? state, string kind, string key, string eventType, DateTimeOffset? generation, DateTimeOffset? lastEventAt)
+    SubjectState Upsert(SubjectState? state, string kind, string key, string eventType, DateTimeOffset? generation, DateTimeOffset? lastEventAt)
     {
         var now = timeProvider.GetUtcNow();
         if (state is null)
         {
-            db.SubjectStates.Add(new SubjectState
+            state = new SubjectState
             {
                 Kind = kind,
                 SubjectKey = key,
@@ -52,8 +52,9 @@ public sealed partial class SubjectStateTracker(HikyakuDbContext db, TimeProvide
                 LastEventAt = lastEventAt,
                 UpdatedAt = now,
                 Version = 1,
-            });
-            return;
+            };
+            db.SubjectStates.Add(state);
+            return state;
         }
 
         state.Generation = generation;
@@ -61,6 +62,7 @@ public sealed partial class SubjectStateTracker(HikyakuDbContext db, TimeProvide
         state.LastEventAt = lastEventAt;
         state.UpdatedAt = now;
         state.Version++;
+        return state;
     }
 
     /// <summary>
