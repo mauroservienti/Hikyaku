@@ -2,7 +2,7 @@
 # Hikyaku's container image, see docs/design.md section 9 and docs/deployment.md.
 # Build from the repository root: docker build -t hikyaku .
 
-FROM node:24-alpine AS ui
+FROM node:26-alpine AS ui
 WORKDIR /src/ui
 COPY src/ui/package.json src/ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund

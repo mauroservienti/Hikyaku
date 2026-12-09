@@ -12,7 +12,7 @@ Feedback and bug reports are welcome in the [issues](https://github.com/mauroser
 
 ## Local development
 
-Requirements: the .NET 10 SDK and Docker, plus Node.js 24 for the UI.
+Requirements: the .NET 10 SDK and Docker, plus Node.js 26 for the UI.
 
 1. Start PostgreSQL:
 

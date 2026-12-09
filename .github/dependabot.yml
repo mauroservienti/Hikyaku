@@ -35,7 +35,7 @@ updates:
     schedule:
       interval: weekly
     ignore:
-      # Follows the Node.js version the UI is built with (24, in the Dockerfile and CI)
+      # Follows the Node.js version the UI is built with (26, in the Dockerfile and CI)
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
       # TypeScript 7 drops the JavaScript API vue-tsc uses; move once vue-tsc supports it
