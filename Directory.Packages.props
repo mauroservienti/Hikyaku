@@ -1,7 +1,7 @@
 <Project>
 
   <ItemGroup Label="NServiceBus">
-    <PackageVersion Include="NServiceBus" Version="10.2.10" />
+    <PackageVersion Include="NServiceBus" Version="10.2.11" />
     <PackageVersion Include="NServiceBus.Persistence.Sql" Version="9.1.1" />
     <PackageVersion Include="NServiceBus.Testing" Version="11.0.0" />
     <PackageVersion Include="ServiceControl.Contracts" Version="5.1.0" />
