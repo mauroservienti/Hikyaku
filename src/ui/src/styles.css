@@ -282,6 +282,10 @@ label.checkbox {
   width: 6rem;
 }
 
+.rate-limit select {
+  width: auto;
+}
+
 .form-actions {
   display: flex;
   gap: 1rem;
