@@ -1,4 +1,5 @@
 using Hikyaku.Delivery;
+using Hikyaku.Messaging.RateLimiting;
 using Hikyaku.Storage;
 
 namespace Hikyaku.Messaging.ServiceControlEvents;
@@ -32,8 +33,42 @@ sealed partial class StateChangeNotifier(HandlerStorage storage, RuleCache rules
     }
 
     /// <summary>
-    /// Archive and unarchive events list many failed messages: the event is notified with the number that changed,
-    /// or skipped when none did.
+    /// Resolved by retry, resolved manually, edited and retried: these events carry only the failed message ID, so the
+    /// notification takes the endpoint and message type recorded by the message's <c>MessageFailed</c>. Rules with an
+    /// endpoint pattern then match them as they match the failure.
+    /// </summary>
+    public async Task NotifyIfFailedMessageChanged(IMessageHandlerContext context, Notification notification)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(notification);
+
+        if (string.IsNullOrEmpty(notification.FailedMessageId))
+        {
+            await Notify(context, notification).ConfigureAwait(false);
+            return;
+        }
+
+        await using var db = storage.CreateDbContext(context);
+        var origin = await new SubjectStateTracker(db, timeProvider).FailedMessageEvent(notification.FailedMessageId, notification.EventType, context.CancellationToken).ConfigureAwait(false);
+
+        if (origin is null)
+        {
+            LogDuplicate(logger, notification.EventType, notification.FailedMessageId);
+            return;
+        }
+
+        await Notify(context, notification with
+        {
+            EndpointName = notification.EndpointName ?? origin.EndpointName,
+            MessageType = notification.MessageType ?? origin.MessageType,
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Archive and unarchive events list many failed messages, possibly from several endpoints: the event is notified
+    /// once per endpoint, with the number of its messages that changed, so rules with an endpoint pattern match as they
+    /// do for the failures. Messages whose failure predates Hikyaku make one notification without an endpoint. The
+    /// event is skipped when no message changed.
     /// </summary>
     public async Task NotifyIfAnyChanged(IMessageHandlerContext context, Notification notification, string[] failedMessageIds)
     {
@@ -42,24 +77,38 @@ sealed partial class StateChangeNotifier(HandlerStorage storage, RuleCache rules
         ArgumentNullException.ThrowIfNull(failedMessageIds);
 
         await using var db = storage.CreateDbContext(context);
-        var changed = await new SubjectStateTracker(db, timeProvider).FailedMessagesEvent(failedMessageIds, notification.EventType, context.CancellationToken).ConfigureAwait(false);
+        var changes = await new SubjectStateTracker(db, timeProvider).FailedMessagesEvent(failedMessageIds, notification.EventType, context.CancellationToken).ConfigureAwait(false);
 
-        if (changed == 0)
+        if (changes.Count == 0)
         {
             LogDuplicateBatch(logger, notification.EventType, failedMessageIds.Length);
             return;
         }
 
-        await Notify(context, notification with { MessageCount = changed }).ConfigureAwait(false);
+        for (var i = 0; i < changes.Count; i++)
+        {
+            // Each notification needs its own ID, the receivers' idempotency key
+            await Notify(context, notification with
+            {
+                NotificationId = i == 0 ? notification.NotificationId : Guid.NewGuid(),
+                EndpointName = changes[i].EndpointName,
+                MessageCount = changes[i].Count,
+            }).ConfigureAwait(false);
+        }
     }
 
     async Task Notify(IMessageHandlerContext context, Notification notification)
     {
         var destinations = RuleMatcher.Match(notification, await rules.Get(context.CancellationToken).ConfigureAwait(false));
+        var rateLimits = await rules.GetRateLimits(context.CancellationToken).ConfigureAwait(false);
 
         foreach (var destinationId in destinations)
         {
-            await context.SendLocal(new ForwardNotification { DestinationId = destinationId, Notification = notification }).ConfigureAwait(false);
+            // A rate-limited destination's saga decides when the delivery goes out (section 3.5)
+            object message = rateLimits.TryGetValue(destinationId, out var rateLimit)
+                ? new RequestDelivery { DestinationId = destinationId, Notification = notification, RateLimit = rateLimit }
+                : new ForwardNotification { DestinationId = destinationId, Notification = notification };
+            await context.SendLocal(message).ConfigureAwait(false);
         }
 
         LogNotify(logger, notification.EventType, notification.FailedMessageId ?? notification.CustomCheckId ?? notification.EndpointName, notification.NotificationId, destinations.Count);

@@ -238,6 +238,9 @@ sealed partial class HealthMonitor(
         var hourAgo = now.AddHours(-1);
         var lastDay = await CountByOutcome(db.DeliveryLog.Where(d => d.RecordedAt >= dayAgo), cancellationToken).ConfigureAwait(false);
         var lastHour = await CountByOutcome(db.DeliveryLog.Where(d => d.RecordedAt >= hourAgo), cancellationToken).ConfigureAwait(false);
+        var waiting = await db.DeliveryLog.Where(d => d.Outcome == DeliveryOutcome.Throttled && d.ScheduledFor > now)
+            .GroupBy(d => d.DestinationId).Select(g => new { DestinationId = g.Key, Count = g.Count(), Until = g.Max(d => d.ScheduledFor) })
+            .ToDictionaryAsync(x => x.DestinationId, cancellationToken).ConfigureAwait(false);
 
         var result = new List<DestinationDeliveries>(destinations.Count);
         foreach (var destination in destinations)
@@ -260,7 +263,9 @@ sealed partial class HealthMonitor(
                 failure,
                 consecutive,
                 lastHour.GetValueOrDefault(destination.Id) ?? new Dictionary<DeliveryOutcome, int>(),
-                lastDay.GetValueOrDefault(destination.Id) ?? new Dictionary<DeliveryOutcome, int>()));
+                lastDay.GetValueOrDefault(destination.Id) ?? new Dictionary<DeliveryOutcome, int>(),
+                waiting.TryGetValue(destination.Id, out var w) ? w.Count : 0,
+                w?.Until));
         }
 
         var warning = settings.Health.ConsecutiveFailuresWarning;

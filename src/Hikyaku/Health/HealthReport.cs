@@ -39,6 +39,8 @@ sealed record DeliveriesCheck(HealthStatus Status, string? Description, int Cons
 /// <param name="ConsecutiveFailures">Failed deliveries since the last successful one.</param>
 /// <param name="LastHour">Deliveries per outcome in the last hour.</param>
 /// <param name="Last24Hours">Deliveries per outcome in the last 24 hours.</param>
+/// <param name="Waiting">Throttled deliveries whose slot is still ahead, see docs/design.md section 3.5.</param>
+/// <param name="WaitingUntil">The slot of the last of them.</param>
 sealed record DestinationDeliveries(
     Guid DestinationId,
     string Name,
@@ -47,7 +49,9 @@ sealed record DestinationDeliveries(
     DateTimeOffset? LastFailureAt,
     int ConsecutiveFailures,
     IReadOnlyDictionary<DeliveryOutcome, int> LastHour,
-    IReadOnlyDictionary<DeliveryOutcome, int> Last24Hours);
+    IReadOnlyDictionary<DeliveryOutcome, int> Last24Hours,
+    int Waiting,
+    DateTimeOffset? WaitingUntil);
 
 sealed record ErrorQueueCheck(HealthStatus Status, string? Description, int Unacknowledged);
 

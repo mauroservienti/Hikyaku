@@ -30,6 +30,10 @@ export interface DestinationDeliveries {
   consecutiveFailures: number
   lastHour: Partial<Record<DeliveryOutcome, number>>
   last24Hours: Partial<Record<DeliveryOutcome, number>>
+  /** Throttled deliveries whose slot is still ahead (docs/design.md section 3.5). */
+  waiting: number
+  /** The slot of the last of them. */
+  waitingUntil: string | null
 }
 
 /** <c>GET /api/error-queue</c>, see section 3.6. */

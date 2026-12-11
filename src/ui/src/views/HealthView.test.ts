@@ -40,6 +40,15 @@ describe('health page', () => {
     expect(wrapper.find('.checklist').exists()).toBe(false)
   })
 
+  it('shows the throttled deliveries still waiting for their slot', async () => {
+    const destination = { ...healthyReport.deliveries.destinations[0]!, waiting: 3, waitingUntil: '2026-03-01T12:30:00Z' }
+    const report: HealthReport = { ...healthyReport, deliveries: { ...healthyReport.deliveries, destinations: [destination] } }
+    const { api } = fakeApi(responses(report))
+    const { wrapper } = await mountPage(HealthView, '/', api, ['reader'])
+
+    expect(wrapper.text()).toMatch(/3 until \S/)
+  })
+
   it('shows why a check is degraded', async () => {
     const report: HealthReport = {
       ...healthyReport,

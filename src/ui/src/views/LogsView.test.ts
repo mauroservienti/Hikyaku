@@ -18,6 +18,7 @@ const delivery: Delivery = {
   httpStatus: 404,
   durationMs: 120,
   errorCategory: 'ClientError',
+  scheduledFor: null,
 }
 
 const now = new Date('2026-03-01T12:30:00Z')
@@ -52,6 +53,14 @@ describe('deliveries page', () => {
     expect(wrapper.findAll('tbody tr')).toHaveLength(2)
     expect(calls.map((call) => call.path)).toContain(`/api/deliveries?${lastDay}&before=7`)
     expect(wrapper.text()).not.toContain('Load more')
+  })
+
+  it('shows when a throttled delivery is scheduled to go out', async () => {
+    const throttled: Delivery = { ...delivery, outcome: 'Throttled', httpStatus: null, durationMs: null, errorCategory: null, scheduledFor: '2026-03-01T12:05:00Z' }
+    const { api } = fakeApi({ '/api/destinations': [webhook], [`/api/deliveries?${lastDay}`]: { entries: [throttled], next: null } satisfies Page<Delivery> })
+    const { wrapper } = await mountPage(DeliveriesView, '/deliveries', api, ['reader'])
+
+    expect(wrapper.find('tbody').text()).toMatch(/Throttled\s+until\s+\S/)
   })
 
   it('runs the query as soon as a filter changes, and keeps it in the URL', async () => {

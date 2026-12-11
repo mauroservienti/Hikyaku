@@ -51,6 +51,11 @@ public static class PayloadRenderer
                 json.WriteNumber("messageCount", count);
             }
 
+            if (notification.SuppressedCount is { } suppressed)
+            {
+                json.WriteNumber("suppressedCount", suppressed);
+            }
+
             WriteIfPresent(json, "servicePulseUrl", ServicePulseLinks.For(notification, options.ServicePulseUrl)?.AbsoluteUri);
 
             if (notification.Test)
@@ -72,18 +77,32 @@ public static class PayloadRenderer
         nameof(HeartbeatRestored) => $"{Instance(notification)} is sending heartbeats again",
         nameof(CustomCheckFailed) => $"Custom check '{notification.CustomCheckId}' failed in {notification.EndpointName ?? "an endpoint"}",
         nameof(CustomCheckSucceeded) => $"Custom check '{notification.CustomCheckId}' succeeded in {notification.EndpointName ?? "an endpoint"}",
-        nameof(FailedMessagesArchived) => $"{Messages(notification.MessageCount)} archived",
-        nameof(FailedMessagesUnArchived) => $"{Messages(notification.MessageCount)} restored from the archive",
-        nameof(MessageFailureResolvedByRetry) => $"Failed message {notification.FailedMessageId} was resolved by a retry",
-        nameof(MessageFailureResolvedManually) => $"Failed message {notification.FailedMessageId} was marked as resolved",
-        nameof(MessageEditedAndRetried) => $"Failed message {notification.FailedMessageId} was edited and retried",
+        nameof(FailedMessagesArchived) => $"{Messages(notification)} archived",
+        nameof(FailedMessagesUnArchived) => $"{Messages(notification)} restored from the archive",
+        nameof(MessageFailureResolvedByRetry) => $"{FailedMessage(notification)} was resolved by a retry",
+        nameof(MessageFailureResolvedManually) => $"{FailedMessage(notification)} was marked as resolved",
+        nameof(MessageEditedAndRetried) => $"{FailedMessage(notification)} was edited and retried",
         _ => notification.EventType,
     };
 
     static string Instance(Notification notification) =>
         notification.Host is null ? notification.EndpointName ?? "An endpoint" : $"{notification.EndpointName} on {notification.Host}";
 
-    static string Messages(int? count) => count == 1 ? "1 failed message" : $"{count ?? 0} failed messages";
+    /// <summary>
+    /// "Failed Sales.PlaceOrder in Sales" when the failure was seen, "Failed message {id}" when it predates Hikyaku.
+    /// </summary>
+    static string FailedMessage(Notification notification) => (notification.MessageType, notification.EndpointName) switch
+    {
+        ({ } type, { } endpoint) => $"Failed {type} in {endpoint}",
+        (null, { } endpoint) => $"Failed message {notification.FailedMessageId} in {endpoint}",
+        _ => $"Failed message {notification.FailedMessageId}",
+    };
+
+    static string Messages(Notification notification)
+    {
+        var count = notification.MessageCount == 1 ? "1 failed message" : $"{notification.MessageCount ?? 0} failed messages";
+        return notification.EndpointName is { } endpoint ? $"{count} from {endpoint}" : count;
+    }
 
     static void WriteIfPresent(Utf8JsonWriter json, string name, string? value)
     {

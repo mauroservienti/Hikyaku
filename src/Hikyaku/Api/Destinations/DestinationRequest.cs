@@ -27,4 +27,22 @@ sealed record DestinationRequest
     /// value of that header.
     /// </summary>
     public Dictionary<string, string?>? Headers { get; init; }
+
+    /// <summary>The rate limit, see docs/design.md section 3.5. Null means no limit.</summary>
+    public RateLimitRequest? RateLimit { get; init; }
+}
+
+/// <summary>
+/// At most <see cref="Count"/> deliveries per <see cref="Window"/>. The mode defaults to <c>Suppress</c> for Zapier and
+/// <c>Throttle</c> for webhooks, and <see cref="MaxDelay"/> to 24 hours in <c>Throttle</c> mode.
+/// </summary>
+sealed record RateLimitRequest
+{
+    public int? Count { get; init; }
+
+    public TimeSpan? Window { get; init; }
+
+    public RateLimitMode? Mode { get; init; }
+
+    public TimeSpan? MaxDelay { get; init; }
 }

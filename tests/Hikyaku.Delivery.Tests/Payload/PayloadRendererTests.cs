@@ -84,5 +84,50 @@ public class PayloadRendererTests
         }
     }
 
+    [TestCase("Sales.PlaceOrder", "Sales.Endpoint", "Failed Sales.PlaceOrder in Sales.Endpoint was resolved by a retry")]
+    [TestCase(null, "Sales.Endpoint", "Failed message 8b9c in Sales.Endpoint was resolved by a retry")]
+    [TestCase(null, null, "Failed message 8b9c was resolved by a retry")]
+    public void Names_where_a_resolved_message_failed_when_it_is_known(string? messageType, string? endpointName, string title)
+    {
+        var resolved = new Notification
+        {
+            EventType = "MessageFailureResolvedByRetry",
+            Severity = Severity.Resolved,
+            FailedMessageId = "8b9c",
+            MessageType = messageType,
+            EndpointName = endpointName,
+        };
+
+        var payload = Parse(PayloadRenderer.Render(resolved, new PayloadOptions(IncludeExceptionText: false, null)));
+
+        Assert.That(payload.GetProperty("title").GetString(), Is.EqualTo(title));
+    }
+
+    [Test]
+    public void Names_the_endpoint_of_archived_messages_when_it_is_known()
+    {
+        var archived = new Notification { EventType = "FailedMessagesArchived", Severity = Severity.Info, MessageCount = 1, EndpointName = "Sales" };
+
+        var payload = Parse(PayloadRenderer.Render(archived, new PayloadOptions(IncludeExceptionText: false, null)));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(payload.GetProperty("endpointName").GetString(), Is.EqualTo("Sales"));
+            Assert.That(payload.GetProperty("title").GetString(), Is.EqualTo("1 failed message from Sales archived"));
+        }
+    }
+
+    [Test]
+    public void Reports_the_deliveries_the_rate_limit_suppressed_before_this_one()
+    {
+        var options = new PayloadOptions(IncludeExceptionText: false, null);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Parse(PayloadRenderer.Render(Failure with { SuppressedCount = 4 }, options)).GetProperty("suppressedCount").GetInt32(), Is.EqualTo(4));
+            Assert.That(Parse(PayloadRenderer.Render(Failure, options)).TryGetProperty("suppressedCount", out _), Is.False);
+        }
+    }
+
     static JsonElement Parse(byte[] json) => JsonDocument.Parse(json).RootElement;
 }

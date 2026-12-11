@@ -40,6 +40,11 @@ public sealed record Notification
     /// <summary>Archive and unarchive events: how many listed messages changed state, see section 3.3.</summary>
     public int? MessageCount { get; init; }
 
+    /// <summary>
+    /// Deliveries to this destination its rate limit suppressed since the previous one that went out, see section 3.5.
+    /// </summary>
+    public int? SuppressedCount { get; init; }
+
     /// <summary>A sample sent from the API to try a destination, not a real event, see section 7.</summary>
     public bool Test { get; init; }
 }

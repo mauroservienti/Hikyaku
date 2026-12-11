@@ -15,6 +15,8 @@ const router = useRouter()
 
 const creating = computed(() => props.id === undefined)
 const editable = computed(() => (creating.value ? can('admin') : can('writer')))
+const defaultMode = computed(() => (form.value.type === 'Zapier' ? 'Suppress' : 'Throttle'))
+const effectiveMode = computed(() => form.value.limitMode || defaultMode.value)
 
 const destination = ref<Destination>()
 const form = ref<DestinationForm>(emptyForm())
@@ -151,6 +153,35 @@ async function remove() {
         <label class="checkbox">
           <input v-model="form.includeExceptionText" type="checkbox" /> Include exception text in payloads
         </label>
+
+        <label class="checkbox"><input v-model="form.limited" type="checkbox" /> Limit deliveries</label>
+        <template v-if="form.limited">
+          <div class="rate-limit">
+            <label for="limit-count">At most</label>
+            <input id="limit-count" v-model.number="form.limitCount" type="number" min="1" max="10000" required />
+            <label for="limit-window">deliveries every</label>
+            <input id="limit-window" v-model.number="form.limitWindow" type="number" min="1" required />
+            <select v-model="form.limitWindowUnit" aria-label="Window unit">
+              <option value="seconds">seconds</option>
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+            </select>
+          </div>
+
+          <label for="limit-mode">Over the limit</label>
+          <select id="limit-mode" v-model="form.limitMode">
+            <option value="">Default: {{ defaultMode === 'Suppress' ? 'suppress' : 'throttle' }} for {{ form.type === 'Zapier' ? 'Zapier' : 'webhooks' }}</option>
+            <option value="Suppress">Suppress: don't send, and report the count with the next delivery</option>
+            <option value="Throttle">Throttle: send later, when the limit allows</option>
+          </select>
+
+          <template v-if="effectiveMode === 'Throttle'">
+            <label for="limit-max-delay">Maximum delay, in hours</label>
+            <input id="limit-max-delay" v-model.number="form.limitMaxDelayHours" type="number" min="1" max="168" placeholder="24" />
+            <p class="hint muted">A delivery that would wait longer is suppressed instead.</p>
+          </template>
+        </template>
+        <FieldError :errors="fieldErrors" field="rateLimit" />
 
         <template v-if="form.type === 'Webhook'">
           <label for="signing-secret">Signing secret</label>

@@ -20,6 +20,7 @@ sealed record DestinationResponse(
     bool HasSigningSecret,
     IReadOnlyDictionary<string, string> Headers,
     bool SecretsReadable,
+    RateLimit? RateLimit,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
 {
@@ -53,6 +54,7 @@ sealed record DestinationResponse(
             destination.EncryptedSigningSecret is not null,
             headers,
             readable,
+            destination.RateLimit,
             destination.CreatedAt,
             destination.UpdatedAt);
     }

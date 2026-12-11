@@ -128,6 +128,109 @@ public class DeliveryTests(DatabaseEngine engine)
     }
 
     [Test]
+    public async Task Sends_a_resolution_to_the_destinations_of_its_failure_by_endpoint()
+    {
+        scenario = await AcceptanceScenario.Start(engine);
+        var url = scenario.Receiver.UrlFor(204);
+        await scenario.AddWebhook(url, ["MessageFailed", "MessageFailureResolvedByRetry"], endpointPattern: "Sales*");
+        var failedMessageId = Guid.NewGuid().ToString();
+
+        // The resolution carries only the failed message ID: the endpoint comes from the failure
+        await scenario.Publish(MessageFailed(failedMessageId));
+        await scenario.WaitForDeliveryLog(entries => entries.Count > 0);
+        await scenario.Publish(new MessageFailureResolvedByRetry { FailedMessageId = failedMessageId, AlternativeFailedMessageIds = [] });
+        await scenario.WaitForDeliveryLog(entries => entries.Count > 1);
+
+        var resolution = scenario.Receiver.RequestsTo(url)
+            .Select(request => JsonDocument.Parse(request.Body).RootElement)
+            .Single(payload => payload.GetProperty("eventType").GetString() == "MessageFailureResolvedByRetry");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(resolution.GetProperty("failedMessageId").GetString(), Is.EqualTo(failedMessageId));
+            Assert.That(resolution.GetProperty("endpointName").GetString(), Is.EqualTo("Sales"));
+            Assert.That(resolution.GetProperty("messageType").GetString(), Is.EqualTo("Sales.Messages.PlaceOrder"));
+            Assert.That(resolution.GetProperty("title").GetString(), Is.EqualTo("Failed Sales.Messages.PlaceOrder in Sales was resolved by a retry"));
+        }
+    }
+
+    [Test]
+    public async Task Sends_the_archived_messages_of_each_endpoint_to_its_destinations()
+    {
+        scenario = await AcceptanceScenario.Start(engine);
+        var url = scenario.Receiver.UrlFor(204);
+        await scenario.AddWebhook(url, ["FailedMessagesArchived"], endpointPattern: "Sales*");
+        var sales = Guid.NewGuid().ToString();
+        var billing = Guid.NewGuid().ToString();
+
+        await scenario.Publish(MessageFailed(sales), MessageFailed(billing, endpoint: "Billing"));
+        await scenario.WaitUntilIdle();
+        await scenario.Publish(new FailedMessagesArchived { FailedMessagesIds = [sales, billing] });
+        await scenario.WaitForDeliveryLog(entries => entries.Count > 0);
+        await scenario.WaitUntilIdle();
+
+        var requests = scenario.Receiver.RequestsTo(url);
+        var payload = JsonDocument.Parse(requests.Single().Body).RootElement;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(requests, Has.Count.EqualTo(1), "the Billing message doesn't match the Sales* rule");
+            Assert.That(payload.GetProperty("endpointName").GetString(), Is.EqualTo("Sales"));
+            Assert.That(payload.GetProperty("messageCount").GetInt32(), Is.EqualTo(1));
+            Assert.That(payload.GetProperty("title").GetString(), Is.EqualTo("1 failed message from Sales archived"));
+        }
+    }
+
+    [Test]
+    public async Task Suppresses_deliveries_over_the_limit_and_reports_them_with_the_next_one()
+    {
+        scenario = await AcceptanceScenario.Start(engine);
+        var url = scenario.Receiver.UrlFor(204);
+        var destinationId = await scenario.AddWebhook(url, ["MessageFailed"], rateLimit: new { count = 1, window = "00:00:05", mode = "Suppress" });
+
+        await scenario.Publish(MessageFailed(Guid.NewGuid().ToString()), MessageFailed(Guid.NewGuid().ToString()), MessageFailed(Guid.NewGuid().ToString()));
+        var burst = await scenario.WaitForDeliveryLog(entries => entries.Count >= 3);
+
+        // The bucket refills one token per window
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        await scenario.Publish(MessageFailed(Guid.NewGuid().ToString()));
+        await scenario.WaitForDeliveryLog(entries => entries.Count(entry => entry.Outcome == DeliveryOutcome.Delivered) >= 2);
+
+        var payloads = scenario.Receiver.RequestsTo(url).Select(request => JsonDocument.Parse(request.Body).RootElement).ToList();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(burst.Select(entry => entry.Outcome), Is.EquivalentTo(new[] { DeliveryOutcome.Delivered, DeliveryOutcome.Suppressed, DeliveryOutcome.Suppressed }));
+            Assert.That(burst.Select(entry => entry.DestinationId), Is.All.EqualTo(destinationId));
+            Assert.That(payloads, Has.Count.EqualTo(2));
+            Assert.That(payloads[0].TryGetProperty("suppressedCount", out _), Is.False);
+            Assert.That(payloads[1].GetProperty("suppressedCount").GetInt32(), Is.EqualTo(2));
+        }
+    }
+
+    [Test]
+    public async Task Throttles_deliveries_over_the_limit_to_their_slots()
+    {
+        scenario = await AcceptanceScenario.Start(engine);
+        var url = scenario.Receiver.UrlFor(204);
+        await scenario.AddWebhook(url, ["MessageFailed"], rateLimit: new { count = 1, window = "00:00:02", mode = "Throttle" });
+
+        await scenario.Publish(MessageFailed(Guid.NewGuid().ToString()), MessageFailed(Guid.NewGuid().ToString()), MessageFailed(Guid.NewGuid().ToString()));
+        var log = await scenario.WaitForDeliveryLog(entries => entries.Count(entry => entry.Outcome == DeliveryOutcome.Delivered) >= 3);
+
+        var throttled = log.Where(entry => entry.Outcome == DeliveryOutcome.Throttled).OrderBy(entry => entry.ScheduledFor).ToList();
+        var delivered = log.Where(entry => entry.Outcome == DeliveryOutcome.Delivered).OrderBy(entry => entry.RecordedAt).ToList();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(throttled, Has.Count.EqualTo(2));
+            Assert.That(throttled[1].ScheduledFor - throttled[0].ScheduledFor, Is.EqualTo(TimeSpan.FromSeconds(2)).Within(TimeSpan.FromMilliseconds(500)), "slots are one window share apart");
+            Assert.That(delivered[2].RecordedAt - delivered[0].RecordedAt, Is.GreaterThanOrEqualTo(TimeSpan.FromSeconds(3.5)));
+            Assert.That(scenario.Receiver.RequestsTo(url), Has.Count.EqualTo(3));
+        }
+    }
+
+    [Test]
     public async Task Stops_delivering_to_a_destination_once_it_is_disabled()
     {
         scenario = await AcceptanceScenario.Start(engine);
@@ -218,14 +321,14 @@ public class DeliveryTests(DatabaseEngine engine)
         }
     }
 
-    internal static MessageFailed MessageFailed(string failedMessageId, DateTime? failedAt = null) => new()
+    internal static MessageFailed MessageFailed(string failedMessageId, DateTime? failedAt = null, string endpoint = "Sales") => new()
     {
         FailedMessageId = failedMessageId,
         MessageType = "Sales.Messages.PlaceOrder",
         NumberOfProcessingAttempts = 1,
         Status = ServiceControl.Contracts.MessageFailed.MessageStatus.Failed,
         SendingEndpoint = new ServiceControl.Contracts.MessageFailed.Endpoint { Name = "Website", Host = "web-01", HostId = Guid.NewGuid() },
-        ProcessingEndpoint = new ServiceControl.Contracts.MessageFailed.Endpoint { Name = "Sales", Host = "sales-01", HostId = Guid.NewGuid() },
+        ProcessingEndpoint = new ServiceControl.Contracts.MessageFailed.Endpoint { Name = endpoint, Host = $"{endpoint.ToLowerInvariant()}-01", HostId = Guid.NewGuid() },
         FailureDetails = new ServiceControl.Contracts.MessageFailed.FailureInfo
         {
             AddressOfFailingEndpoint = "Sales@sales-01",

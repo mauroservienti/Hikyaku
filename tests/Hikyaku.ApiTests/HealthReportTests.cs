@@ -112,6 +112,27 @@ public class HealthReportTests(DatabaseEngine engine)
         }
     }
 
+    [Test]
+    public async Task Counts_the_throttled_deliveries_still_waiting_for_their_slot()
+    {
+        var destination = await CreateDestination("throttled");
+        var now = DateTimeOffset.UtcNow;
+        await Record(
+            Throttled(destination, now.AddMinutes(-10), scheduledFor: now.AddMinutes(-5)),
+            Throttled(destination, now.AddMinutes(-1), scheduledFor: now.AddMinutes(5)),
+            Throttled(destination, now.AddMinutes(-1), scheduledFor: now.AddMinutes(10)));
+
+        var report = await Report();
+        var deliveries = report.GetProperty("deliveries").GetProperty("destinations").EnumerateArray().Single(d => d.GetProperty("name").GetString() == "throttled");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(deliveries.GetProperty("waiting").GetInt32(), Is.EqualTo(2), "a slot that passed has been sent");
+            Assert.That(deliveries.GetProperty("waitingUntil").GetDateTimeOffset(), Is.EqualTo(now.AddMinutes(10)).Within(TimeSpan.FromMilliseconds(1)));
+            Assert.That(deliveries.GetProperty("consecutiveFailures").GetInt32(), Is.Zero, "throttling isn't a failure");
+        }
+    }
+
     async Task<JsonElement> Report()
     {
         // A fresh report, rather than the one the background checks made before the test changed anything
@@ -141,6 +162,13 @@ public class HealthReportTests(DatabaseEngine engine)
         Attempt = 1,
         RecordedAt = recordedAt,
     };
+
+    static DeliveryLogEntry Throttled(Guid destination, DateTimeOffset recordedAt, DateTimeOffset scheduledFor)
+    {
+        var entry = Delivery(destination, DeliveryOutcome.Throttled, recordedAt);
+        entry.ScheduledFor = scheduledFor;
+        return entry;
+    }
 
     static Dictionary<string, int> Counts(JsonElement counts) =>
         counts.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal).ToDictionary(p => p.Name, p => p.Value.GetInt32());

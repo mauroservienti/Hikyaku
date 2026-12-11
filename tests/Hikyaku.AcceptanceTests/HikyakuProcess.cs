@@ -12,6 +12,12 @@ sealed class HikyakuProcess : IAsyncDisposable
 {
     static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(60);
 
+    /// <summary>
+    /// On SQL Server, SQL Persistence's saga scripts deadlock when several setups run at once, even in different
+    /// schemas. Production runs one setup at a time, so the tests do too.
+    /// </summary>
+    static readonly SemaphoreSlim SqlServerSetup = new(1, 1);
+
     // Set by the project file: Hikyaku's own build output, see the comment there
     static readonly string HikyakuPath = typeof(HikyakuProcess).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
         .Single(attribute => attribute.Key == "HikyakuPath").Value!;
@@ -24,6 +30,7 @@ sealed class HikyakuProcess : IAsyncDisposable
         Run(environment, UnsubscribeCommand);
 
     readonly Process process;
+    bool holdsSetupLock;
     bool disposed;
     readonly ConcurrentQueue<string> output = new();
     readonly TaskCompletionSource<Uri> listening = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -41,6 +48,7 @@ sealed class HikyakuProcess : IAsyncDisposable
         await using var hikyaku = await Start(environment, command, waitUntilHealthy: false);
         using var timeout = new CancellationTokenSource(StartTimeout);
         await hikyaku.process.WaitForExitAsync(timeout.Token);
+        hikyaku.ReleaseSetupLock();
         // The output is read asynchronously, and complete once the process has exited and the streams are closed
         await hikyaku.process.WaitForExitAsync(CancellationToken.None);
         return (hikyaku.process.ExitCode, hikyaku.Output);
@@ -78,6 +86,14 @@ sealed class HikyakuProcess : IAsyncDisposable
         startInfo.Environment["Logging__LogLevel__Default"] = "Debug";
 
         var hikyaku = new HikyakuProcess(new Process { StartInfo = startInfo });
+        if (command.Contains("setup", StringComparison.OrdinalIgnoreCase)
+            && environment.TryGetValue("HIKYAKU_STORAGETYPE", out var storageType)
+            && storageType.Equals("SQLServer", StringComparison.OrdinalIgnoreCase))
+        {
+            await SqlServerSetup.WaitAsync();
+            hikyaku.holdsSetupLock = true;
+        }
+
         hikyaku.process.OutputDataReceived += (_, e) => hikyaku.Append(e.Data);
         hikyaku.process.ErrorDataReceived += (_, e) => hikyaku.Append(e.Data);
         hikyaku.process.Start();
@@ -92,6 +108,7 @@ sealed class HikyakuProcess : IAsyncDisposable
         try
         {
             await hikyaku.WaitUntilHealthy();
+            hikyaku.ReleaseSetupLock();
             hikyaku.Url = await hikyaku.listening.Task;
         }
         catch
@@ -161,6 +178,16 @@ sealed class HikyakuProcess : IAsyncDisposable
         throw new TimeoutException($"Hikyaku didn't become healthy within {StartTimeout}:{Environment.NewLine}{Output}");
     }
 
+    /// <summary>Lets the next setup start: this one is done, or failed.</summary>
+    void ReleaseSetupLock()
+    {
+        if (holdsSetupLock)
+        {
+            holdsSetupLock = false;
+            SqlServerSetup.Release();
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         // A scenario stops Hikyaku early to run another command, then disposes it again at the end
@@ -170,6 +197,7 @@ sealed class HikyakuProcess : IAsyncDisposable
         }
 
         disposed = true;
+        ReleaseSetupLock();
         if (!process.HasExited)
         {
             process.Kill(entireProcessTree: true);

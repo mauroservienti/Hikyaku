@@ -154,6 +154,36 @@ public class HikyakuDbContextTests(DatabaseEngine engine)
     }
 
     [Test]
+    public async Task Round_trips_a_destination_rate_limit_and_its_absence()
+    {
+        var throttled = NewDestination("Throttled");
+        throttled.RateLimit = new RateLimit(20, TimeSpan.FromMinutes(10), RateLimitMode.Throttle, TimeSpan.FromHours(24));
+        var suppressed = NewDestination("Suppressed");
+        suppressed.RateLimit = new RateLimit(5, TimeSpan.FromSeconds(90), RateLimitMode.Suppress, MaxDelay: null);
+        var unlimited = NewDestination("Unlimited");
+
+        await using (var connection = storage.CreateConnection())
+        await using (var context = HikyakuDbContext.Create(engine, schema, connection))
+        {
+            context.Destinations.AddRange(throttled, suppressed, unlimited);
+            await context.SaveChangesAsync();
+        }
+
+        await using (var connection = storage.CreateConnection())
+        await using (var context = HikyakuDbContext.Create(engine, schema, connection))
+        {
+            var loaded = await context.Destinations.AsNoTracking().ToDictionaryAsync(d => d.Name, d => d.RateLimit);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(loaded["Throttled"], Is.EqualTo(throttled.RateLimit));
+                Assert.That(loaded["Suppressed"], Is.EqualTo(suppressed.RateLimit));
+                Assert.That(loaded["Unlimited"], Is.Null);
+            }
+        }
+    }
+
+    [Test]
     public async Task Recognizes_a_duplicate_destination_name_as_a_unique_violation()
     {
         await using var connection = storage.CreateConnection();

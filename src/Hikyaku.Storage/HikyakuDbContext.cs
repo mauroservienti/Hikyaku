@@ -63,6 +63,13 @@ public sealed class HikyakuDbContext(DbContextOptions<HikyakuDbContext> options,
         {
             entity.ToTable("Destinations");
             entity.Property(d => d.Type).HasConversion<string>();
+            entity.ComplexProperty(d => d.RateLimit, rateLimit =>
+            {
+                rateLimit.Property(r => r.Count).HasColumnName("RateLimitCount");
+                rateLimit.Property(r => r.Window).HasColumnName("RateLimitWindowSeconds").HasConversion(window => (int)window.TotalSeconds, seconds => TimeSpan.FromSeconds(seconds));
+                rateLimit.Property(r => r.Mode).HasColumnName("RateLimitMode").HasConversion<string>();
+                rateLimit.Property(r => r.MaxDelay).HasColumnName("RateLimitMaxDelaySeconds").HasConversion(delay => delay.HasValue ? (int?)(int)delay.Value.TotalSeconds : null, seconds => seconds.HasValue ? TimeSpan.FromSeconds(seconds.Value) : null);
+            });
             entity.HasMany(d => d.Rules).WithOne().HasForeignKey(r => r.DestinationId);
         });
 

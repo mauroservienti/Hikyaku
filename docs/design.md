@@ -203,7 +203,7 @@ Rules, applied before fan-out:
 | --- | --- | --- |
 | `MessageFailed` | `TimeOfFailure` is newer than the stored `Generation`, or there's no row. Set `Generation = TimeOfFailure`, `LastEventType = MessageFailed`, and the processing endpoint and message type | Duplicate or stale: skip |
 | `MessageFailureResolvedByRetry`, `MessageFailureResolvedManually`, `MessageEditedAndRetried` | `LastEventType` differs from this event, or there's no row. Set `LastEventType` | Same event within the same failure generation: skip |
-| `FailedMessagesArchived`, `FailedMessagesUnArchived` | The rule above holds for **at least one** of the listed IDs. Update every listed ID; `MessageCount` is the number of IDs that changed | No ID changed: skip |
+| `FailedMessagesArchived`, `FailedMessagesUnArchived` | The rule above holds for **at least one** of the listed IDs. Update every listed ID. Notify once per endpoint the changed messages failed in, with `EndpointName` and `MessageCount`, the number of its IDs that changed; IDs whose failure predates Hikyaku make one notification without an endpoint | No ID changed: skip |
 | `HeartbeatStopped`, `HeartbeatRestored` | `DetectedAt` / `RestoredAt` is newer than `LastEventAt`, or there's no row | Duplicate or stale: skip |
 | `CustomCheckFailed`, `CustomCheckSucceeded` | `FailedAt` / `SucceededAt` is newer than `LastEventAt`, or there's no row | Duplicate or stale: skip |
 
@@ -276,7 +276,7 @@ The saga keeps a **token bucket**: capacity N, refilled at N per window, which a
 2. **Token available:** takes it and sends the `ForwardNotification` immediately.
 3. **No token, `Throttle` mode:** the request takes the next free slot. Tokens can go negative: the deficit is the backlog, and the slot is `(1 - tokens) × window / N` from now. If the slot is within `MaxDelay` (default 24 hours), the saga takes the token and sends the `ForwardNotification` with `DelayDeliveryWith` until the slot, and the delivery log records `Throttled` with the scheduled time. Otherwise the delivery is suppressed, so a runaway storm can't grow the backlog forever.
 4. **No token, `Suppress` mode:** the delivery is recorded as `Suppressed`.
-5. Suppressed deliveries increment the suppressed count. The next delivery the saga sends carries it as `suppressedCount`, and the count resets.
+5. Suppressed deliveries increment the suppressed count. The next delivery the saga sends carries it as `suppressedCount`, and the count resets. Deliveries that follow no suppression don't have the field.
 
 Why a saga instead of counters checked by the delivery handler:
 
@@ -289,7 +289,8 @@ Why a saga instead of counters checked by the delivery handler:
 Details:
 
 - **The saga never calls a destination.** Its transaction is a few milliseconds long, so holding the row lock is cheap. A bulk action in ServicePulse that produces thousands of events for one destination is processed one request at a time for that destination, which is the point. Other destinations aren't affected.
-- **Idle sagas complete.** After each request, the saga makes sure an idle-check timeout is pending for one window later. When it fires and the bucket is full again, the saga completes and its row is deleted. A full bucket is the same state as a new saga, so nothing is lost, and changes to the limit take effect the next time a saga starts. No cleanup job is needed.
+- **Idle sagas complete.** After each request, the saga makes sure an idle-check timeout is pending for when the bucket will be full again. When it fires and the bucket is full, the saga completes and its row is deleted; otherwise it waits for the next one. A full bucket is the same state as a new saga, so nothing is lost. The exception is a suppressed count that no delivery has carried yet: the saga keeps it until the next delivery. No cleanup job is needed.
+- **Limit changes** take effect with the next request: each request carries the destination's current limit, and the bucket is capped at the new count.
 - **Disabled or deleted destinations.** A delivery scheduled before the change still arrives. The delivery handler already loads the destination to decrypt its URL. If it's gone or disabled, the delivery is recorded as `Skipped` and not sent.
 - **Ordering:** slots follow arrival order, but delayed delivery doesn't guarantee exact order. Each payload carries `occurredAt`, so receivers can sort.
 - **Receiver-side limits:** a `429` with `Retry-After` is honoured as a delayed retry (3.4) in both modes. Throttling avoids reaching that point. A retry doesn't take another token.
@@ -649,12 +650,22 @@ Receivers can verify where a request came from and reject replays. Zapier catch 
 
 Common fields: name, enabled, include exception text, rate limit (count, window, limit mode and `MaxDelay`, see 3.5).
 
+The rate limit is optional; without one, deliveries aren't limited. In the API it's an object, or null for no limit:
+
+```json
+"rateLimit": { "count": 20, "window": "00:10:00", "mode": "Throttle", "maxDelay": "1.00:00:00" }
+```
+
+- `count`: 1 to 10,000 deliveries per `window`, which is a whole number of seconds from 1 second to 1 day.
+- `mode`: `Suppress` or `Throttle`. Left out, it's `Suppress` for Zapier and `Throttle` for webhooks.
+- `maxDelay`: `Throttle` only, up to 7 days, 24 hours when left out.
+
 ### 6.2 Rules
 
 A rule links a destination to a filter:
 
 - **Event types:** a multi-select from the table in section 2.
-- **Endpoint name:** optional; exact match or glob (`Sales.*`).
+- **Endpoint name:** optional; exact match or glob (`Sales.*`). Resolutions and edits carry only the failed message ID, so they take the endpoint recorded by the message's `MessageFailed` (3.3), and match the same rules as the failure. Archive and unarchive events are notified once per endpoint, for the same reason. If the failure predates Hikyaku, the endpoint is unknown, and a rule with an endpoint pattern doesn't match.
 - **Minimum severity:** optional.
 
 An event goes to each destination that has at least one matching enabled rule, and **at most once per destination**, even when several rules match. The event handler caches rules in memory and invalidates the cache when the API changes them.
@@ -678,12 +689,12 @@ Zapier works best with flat JSON, so the payload is flat. Fields that don't appl
   "exceptionType": "System.TimeoutException",
   "exceptionMessage": "only if the destination opts in",
   "servicePulseUrl": "https://servicepulse.example.com/…",
-  "suppressedCount": 0,
+  "suppressedCount": 3,
   "source": "hikyaku"
 }
 ```
 
-Test notifications sent from the API (section 7) carry `"test": true`; real ones don't have the field. The schema is versioned. Breaking changes bump `schemaVersion`, and each destination stays pinned to the version it was created with until an admin changes it.
+`suppressedCount` appears only on a delivery that follows deliveries the destination's rate limit suppressed (3.5). Test notifications sent from the API (section 7) carry `"test": true`; real ones don't have the field. The schema is versioned. Breaking changes bump `schemaVersion`, and each destination stays pinned to the version it was created with until an admin changes it.
 
 ### 6.4 ServicePulse links
 

@@ -267,6 +267,21 @@ label.checkbox {
   margin-bottom: 0.5rem;
 }
 
+.rate-limit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.rate-limit label {
+  margin: 0;
+}
+
+.rate-limit input[type='number'] {
+  width: 6rem;
+}
+
 .form-actions {
   display: flex;
   gap: 1rem;
