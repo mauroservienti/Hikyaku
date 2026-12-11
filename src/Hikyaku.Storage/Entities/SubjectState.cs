@@ -17,6 +17,15 @@ public sealed class SubjectState
     /// <summary>Endpoints and custom checks only: the time of the last event.</summary>
     public DateTimeOffset? LastEventAt { get; set; }
 
+    /// <summary>
+    /// Failed messages only: the endpoint the message failed in, from its latest <c>MessageFailed</c>. Null when the
+    /// failure predates Hikyaku.
+    /// </summary>
+    public string? EndpointName { get; set; }
+
+    /// <summary>Failed messages only: the failed message's type, from its latest <c>MessageFailed</c>.</summary>
+    public string? MessageType { get; set; }
+
     public DateTimeOffset UpdatedAt { get; set; }
 
     /// <summary>Optimistic concurrency token.</summary>

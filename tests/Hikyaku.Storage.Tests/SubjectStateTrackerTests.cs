@@ -15,6 +15,7 @@ public class SubjectStateTrackerTests(DatabaseEngine engine)
     static readonly DateTimeOffset T1 = T0.AddMinutes(1);
     static readonly DateTimeOffset T2 = T0.AddMinutes(2);
     static readonly Guid HostId = Guid.NewGuid();
+    static readonly FailedMessageOrigin Sales = new("Sales", "Sales.Messages.PlaceOrder");
 
     string schema = "";
     StorageConnectionFactory storage = null!;
@@ -33,14 +34,14 @@ public class SubjectStateTrackerTests(DatabaseEngine engine)
 
     [Test]
     public async Task Notifies_the_first_event_for_an_unknown_subject() =>
-        Assert.That(await Track(t => t.MessageFailed("f-1", T1)), Is.True);
+        Assert.That(await Track(t => t.MessageFailed("f-1", T1, Sales)), Is.True);
 
     [Test]
     public async Task Skips_a_resent_MessageFailed()
     {
-        await Track(t => t.MessageFailed("f-1", T1));
+        await Track(t => t.MessageFailed("f-1", T1, Sales));
 
-        Assert.That(await Track(t => t.MessageFailed("f-1", T1)), Is.False);
+        Assert.That(await Track(t => t.MessageFailed("f-1", T1, Sales)), Is.False);
     }
 
     // ServiceControl's timestamps have 100 ns precision; PostgreSQL stores microseconds, and both engines must agree
@@ -48,9 +49,9 @@ public class SubjectStateTrackerTests(DatabaseEngine engine)
     public async Task Skips_a_resent_MessageFailed_with_a_sub_microsecond_timestamp()
     {
         var failedAt = T1.AddTicks(7);
-        await Track(t => t.MessageFailed("f-1", failedAt));
+        await Track(t => t.MessageFailed("f-1", failedAt, Sales));
 
-        Assert.That(await Track(t => t.MessageFailed("f-1", failedAt)), Is.False);
+        Assert.That(await Track(t => t.MessageFailed("f-1", failedAt, Sales)), Is.False);
     }
 
     [Test]
@@ -65,18 +66,18 @@ public class SubjectStateTrackerTests(DatabaseEngine engine)
     [Test]
     public async Task Treats_failures_within_the_same_microsecond_as_one()
     {
-        await Track(t => t.MessageFailed("f-1", T1.AddTicks(1)));
+        await Track(t => t.MessageFailed("f-1", T1.AddTicks(1), Sales));
 
         // Both round down to T1: the same failure as far as the stored state can tell
-        Assert.That(await Track(t => t.MessageFailed("f-1", T1.AddTicks(9))), Is.False);
+        Assert.That(await Track(t => t.MessageFailed("f-1", T1.AddTicks(9), Sales)), Is.False);
     }
 
     [Test]
     public async Task Notifies_a_resent_MessageFailed_that_shows_a_newer_failure()
     {
-        await Track(t => t.MessageFailed("f-1", T1));
+        await Track(t => t.MessageFailed("f-1", T1, Sales));
 
-        Assert.That(await Track(t => t.MessageFailed("f-1", T2)), Is.True);
+        Assert.That(await Track(t => t.MessageFailed("f-1", T2, Sales)), Is.True);
     }
 
     [Test]
@@ -84,10 +85,10 @@ public class SubjectStateTrackerTests(DatabaseEngine engine)
     {
         var results = new[]
         {
-            await Track(t => t.MessageFailed("f-1", T1)),
-            await Track(t => t.FailedMessageEvent("f-1", "MessageFailureResolvedByRetry")),
-            await Track(t => t.MessageFailed("f-1", T2)),
-            await Track(t => t.FailedMessageEvent("f-1", "MessageFailureResolvedByRetry")),
+            await Track(t => t.MessageFailed("f-1", T1, Sales)),
+            await IsLifecycleChange("f-1", "MessageFailureResolvedByRetry"),
+            await Track(t => t.MessageFailed("f-1", T2, Sales)),
+            await IsLifecycleChange("f-1", "MessageFailureResolvedByRetry"),
         };
 
         Assert.That(results, Is.All.True);
@@ -96,22 +97,57 @@ public class SubjectStateTrackerTests(DatabaseEngine engine)
     [Test]
     public async Task Skips_a_resent_resolve()
     {
-        await Track(t => t.MessageFailed("f-1", T1));
-        await Track(t => t.FailedMessageEvent("f-1", "MessageFailureResolvedManually"));
+        await Track(t => t.MessageFailed("f-1", T1, Sales));
+        await IsLifecycleChange("f-1", "MessageFailureResolvedManually");
 
-        Assert.That(await Track(t => t.FailedMessageEvent("f-1", "MessageFailureResolvedManually")), Is.False);
+        Assert.That(await IsLifecycleChange("f-1", "MessageFailureResolvedManually"), Is.False);
     }
 
     [Test]
     public async Task Skips_a_stale_MessageFailed_after_the_failure_was_resolved()
     {
-        await Track(t => t.MessageFailed("f-1", T2));
-        await Track(t => t.FailedMessageEvent("f-1", "MessageFailureResolvedByRetry"));
+        await Track(t => t.MessageFailed("f-1", T2, Sales));
+        await IsLifecycleChange("f-1", "MessageFailureResolvedByRetry");
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(await Track(t => t.MessageFailed("f-1", T1)), Is.False);
-            Assert.That(await Track(t => t.MessageFailed("f-1", T2)), Is.False);
+            Assert.That(await Track(t => t.MessageFailed("f-1", T1, Sales)), Is.False);
+            Assert.That(await Track(t => t.MessageFailed("f-1", T2, Sales)), Is.False);
+        }
+    }
+
+    [Test]
+    public async Task Returns_where_the_message_failed_with_a_lifecycle_change()
+    {
+        await Track(t => t.MessageFailed("f-1", T1, Sales));
+
+        var origin = await Track(t => t.FailedMessageEvent("f-1", "MessageFailureResolvedByRetry"));
+
+        Assert.That(origin, Is.EqualTo(Sales));
+    }
+
+    [Test]
+    public async Task Returns_an_unknown_origin_for_a_failure_that_predates_Hikyaku()
+    {
+        var origin = await Track(t => t.FailedMessageEvent("f-1", "MessageFailureResolvedManually"));
+
+        Assert.That(origin, Is.EqualTo(FailedMessageOrigin.Unknown));
+    }
+
+    [Test]
+    public async Task Keeps_the_origin_through_archiving_and_takes_it_from_the_latest_failure()
+    {
+        var moved = new FailedMessageOrigin("Sales.V2", "Sales.Messages.PlaceOrder");
+        await Track(t => t.MessageFailed("f-1", T1, Sales));
+        await Track(t => t.FailedMessagesEvent(["f-1"], "FailedMessagesArchived"));
+        await Track(t => t.FailedMessagesEvent(["f-1"], "FailedMessagesUnArchived"));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await Track(t => t.FailedMessageEvent("f-1", "MessageFailureResolvedManually")), Is.EqualTo(Sales));
+
+            await Track(t => t.MessageFailed("f-1", T2, moved));
+            Assert.That(await Track(t => t.FailedMessageEvent("f-1", "MessageFailureResolvedManually")), Is.EqualTo(moved));
         }
     }
 
@@ -171,12 +207,15 @@ public class SubjectStateTrackerTests(DatabaseEngine engine)
         await using (var transaction = await connection.BeginTransactionAsync())
         await using (var db = HikyakuDbContext.Create(engine, schema, connection, transaction))
         {
-            await new SubjectStateTracker(db, time).MessageFailed("f-1", T1);
+            await new SubjectStateTracker(db, time).MessageFailed("f-1", T1, Sales);
             await transaction.RollbackAsync();
         }
 
-        Assert.That(await Track(t => t.MessageFailed("f-1", T1)), Is.True);
+        Assert.That(await Track(t => t.MessageFailed("f-1", T1, Sales)), Is.True);
     }
+
+    async Task<bool> IsLifecycleChange(string failedMessageId, string eventType) =>
+        await Track(t => t.FailedMessageEvent(failedMessageId, eventType)) is not null;
 
     async Task<T> Track<T>(Func<SubjectStateTracker, Task<T>> action)
     {

@@ -1,4 +1,5 @@
 using Hikyaku.Delivery;
+using Hikyaku.Storage;
 using ServiceControl.Contracts;
 
 namespace Hikyaku.Messaging.ServiceControlEvents;
@@ -15,7 +16,7 @@ sealed class FailedMessageEventsHandler(NotificationFactory notifications, State
     {
         var notification = notifications.Create(message);
         return notifier.NotifyIfChanged(context, notification, message.FailedMessageId,
-            (tracker, ct) => tracker.MessageFailed(message.FailedMessageId, notification.OccurredAt, ct));
+            (tracker, ct) => tracker.MessageFailed(message.FailedMessageId, notification.OccurredAt, new FailedMessageOrigin(notification.EndpointName, notification.MessageType), ct));
     }
 
     public Task Handle(MessageFailureResolvedByRetry message, IMessageHandlerContext context) => Lifecycle(context, notifications.Create(message));
@@ -27,5 +28,5 @@ sealed class FailedMessageEventsHandler(NotificationFactory notifications, State
     /// <remarks>These events carry no timestamp, so a re-send is recognized by the last notified event type.</remarks>
     Task Lifecycle(IMessageHandlerContext context, Notification notification) =>
         notifier.NotifyIfChanged(context, notification, notification.FailedMessageId,
-            (tracker, ct) => tracker.FailedMessageEvent(notification.FailedMessageId!, notification.EventType, ct));
+            async (tracker, ct) => await tracker.FailedMessageEvent(notification.FailedMessageId!, notification.EventType, ct).ConfigureAwait(false) is not null);
 }
