@@ -1,4 +1,5 @@
 import App from './App.vue'
+import { createAppRouter } from './router'
 import type { Role } from './session'
 import { fakeApi, mountPage } from './testing/fakes'
 import { healthyReport, webhook } from './testing/fixtures'
@@ -34,5 +35,21 @@ describe('app shell', () => {
     const wrapper = await mountAt('/', [])
     expect(wrapper.find('.error').text()).toContain("don't have a Hikyaku role")
     expect(wrapper.find('h1').exists()).toBe(false)
+  })
+})
+
+describe('browser router', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  it('starts at the page the sign-in callback returns to', async () => {
+    // What main.ts does after the identity provider redirects back
+    window.history.replaceState(null, '', '/signin-callback?code=c&state=s')
+    window.history.replaceState(null, '', '/deliveries?range=all')
+
+    const router = createAppRouter()
+    await router.push(router.options.history.location)
+
+    expect(router.currentRoute.value.fullPath).toBe('/deliveries?range=all')
+    expect(window.location.pathname).toBe('/deliveries')
   })
 })

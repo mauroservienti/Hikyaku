@@ -4,7 +4,7 @@ import StartupError from './StartupError.vue'
 import { Auth, callbackPaths, type AuthConfiguration } from './auth'
 import { createApi } from './api/http'
 import { apiKey } from './api/inject'
-import { router } from './router'
+import { createAppRouter } from './router'
 import { setSession, type CurrentUser } from './session'
 import './styles.css'
 
@@ -45,7 +45,7 @@ async function start() {
   const app = createApp(App)
   app.provide(apiKey, api)
   app.provide('signOut', () => auth?.signOut())
-  app.use(router).mount('#app')
+  app.use(createAppRouter()).mount('#app')
 }
 
 start().catch((error: unknown) => {
