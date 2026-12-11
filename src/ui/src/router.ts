@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { createRouter, createWebHistory, type RouteRecordRaw, type Router } from 'vue-router'
 import AuditLogView from './views/AuditLogView.vue'
 import DeliveriesView from './views/DeliveriesView.vue'
 import DestinationEditView from './views/DestinationEditView.vue'
@@ -22,12 +22,20 @@ export const routes: RouteRecordRaw[] = [
   { path: '/:path(.*)*', name: 'not-found', component: NotFoundView, meta: { title: 'Not found' } },
 ]
 
-export const router = createRouter({
-  history: createWebHistory(),
-  routes,
-})
+/**
+ * The browser router. It reads the address when it's created, so create it after the address changes for good: once
+ * the sign-in callback has put back the page the user came from.
+ */
+export function createAppRouter(): Router {
+  const router = createRouter({
+    history: createWebHistory(),
+    routes,
+  })
 
-router.afterEach((to) => {
-  const title = to.meta.title as string | undefined
-  document.title = title ? `${title} · Hikyaku` : 'Hikyaku'
-})
+  router.afterEach((to) => {
+    const title = to.meta.title as string | undefined
+    document.title = title ? `${title} · Hikyaku` : 'Hikyaku'
+  })
+
+  return router
+}
