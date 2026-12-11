@@ -7,7 +7,7 @@ Hikyaku runs as one container next to a ServiceControl Error instance. It uses t
 - **ServiceControl publishes integration events.** Set `ServiceControl/EnableExternalIntegrationsPublishing` to `true` on the Error instance, or Hikyaku receives nothing.
 - **The transport settings.** Copy `TransportType` and the connection string from the ServiceControl Error instance. Hikyaku understands the same values and ServiceControl's own connection string options. Supported: `RabbitMQ.*`, `SQLServer` and `NetStandardAzureServiceBus`.
 - **A database.** PostgreSQL or SQL Server. The database must exist; Hikyaku creates its schema (`hikyaku` by default) and tables in it. On the SQL Server transport it can be the transport's database.
-- **Sign-in.** By default Hikyaku reads the identity provider from ServiceControl, so `HIKYAKU_SERVICECONTROL_URL` must point at the Error instance, and ServiceControl must have authentication enabled. See design section 5.2 for the alternatives.
+- **Sign-in.** By default Hikyaku reads the identity provider from ServiceControl, so `HIKYAKU_SERVICECONTROL_URL` must point at the Error instance, and ServiceControl must have authentication enabled. A few sign-in settings must still be copied from ServiceControl: see [Sign-in settings](#sign-in-settings). See design section 5.2 for the alternatives.
 - **Hikyaku at the identity provider.** The UI signs in as ServicePulse's client, so ServicePulse's app registration must accept Hikyaku's URLs. See [Registering Hikyaku at the identity provider](#registering-hikyaku-at-the-identity-provider).
 - **An NServiceBus license.** Hikyaku is an NServiceBus endpoint. Supply the license as the `PARTICULARSOFTWARE_LICENSE` environment variable (the license text), or mount the file at `/usr/share/ParticularSoftware/license.xml`. Without one, NServiceBus logs that it runs on a trial license.
 
@@ -111,6 +111,26 @@ Settings are environment variables with the `HIKYAKU_` prefix, `_` between secti
 | `HIKYAKU_SERVICECONTROL_URL` | `https://servicecontrol.example.com:33333` |
 | `HIKYAKU_SERVICEPULSEURL` | `https://servicepulse.example.com`, for links in notifications |
 | `HIKYAKU_AUTHENTICATION_ROLEBASEDAUTHORIZATIONENABLED` | `true`, to use ServiceControl's `reader`, `writer` and `admin` roles |
+| `HIKYAKU_AUTHENTICATION_ROLESCLAIM` | ServiceControl's `Authentication.RolesClaim`, e.g. `realm_access.roles` for Keycloak realm roles. Default `roles` |
+| `HIKYAKU_AUTHENTICATION_AUTHORITY` | ServiceControl's `Authentication.Authority`, see [Sign-in settings](#sign-in-settings) |
+
+### Sign-in settings
+
+Hikyaku reads the identity provider from ServiceControl's `/api/authentication/configuration`, the endpoint ServicePulse uses. That endpoint only publishes what ServicePulse needs, so copy the rest from the ServiceControl Error instance:
+
+| ServiceControl setting | Hikyaku variable | When |
+| --- | --- | --- |
+| `Authentication.Authority` | `HIKYAKU_AUTHENTICATION_AUTHORITY` | Recommended always; required when ServiceControl also sets `Authentication.ServicePulse.Authority` |
+| `Authentication.RolesClaim` | `HIKYAKU_AUTHENTICATION_ROLESCLAIM` | When it isn't `roles` |
+| `Authentication.SubjectIdClaim` | `HIKYAKU_AUTHENTICATION_SUBJECTIDCLAIM` | When it isn't `sub` |
+| `Authentication.SubjectNameClaim` | `HIKYAKU_AUTHENTICATION_SUBJECTNAMECLAIM` | When it isn't `preferred_username` |
+
+**The authority.** ServiceControl publishes where ServicePulse signs in: `Authentication.ServicePulse.Authority` when it's set, otherwise its own `Authentication.Authority`. Without `HIKYAKU_AUTHENTICATION_AUTHORITY`, Hikyaku reads the identity provider's metadata and signing keys from that address, and trusts the issuer the metadata names. That's only right when the two match. Set `HIKYAKU_AUTHENTICATION_AUTHORITY` to ServiceControl's `Authentication.Authority` when, for example:
+
+- the sign-in authority is Entra ID's `https://login.microsoftonline.com/{tenant}/v2.0`, in front of an API that issues v1 tokens: the issuers differ;
+- the sign-in authority is the address browsers use, such as `http://localhost:8088/realms/particular` in Docker Compose, and ServiceControl reads the metadata at an internal one, such as `http://keycloak:8080/realms/particular`: Hikyaku can't reach the browser's address either.
+
+When Hikyaku can't validate tokens, sign-in at the identity provider still works, but every API call returns 401, so the UI keeps going back to sign in. Pin the authority in production in any case, so a misconfigured ServiceControl can't change which issuer Hikyaku trusts.
 
 ### Secrets
 
