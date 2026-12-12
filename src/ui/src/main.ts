@@ -1,8 +1,8 @@
 import { createApp } from 'vue'
 import App from './App.vue'
 import StartupError from './StartupError.vue'
-import { Auth, callbackPaths, type AuthConfiguration } from './auth'
-import { createApi } from './api/http'
+import { Auth, callbackPaths, freshTokenRefused, type AuthConfiguration } from './auth'
+import { ApiError, createApi } from './api/http'
 import { apiKey } from './api/inject'
 import { createAppRouter } from './router'
 import { setSession, type CurrentUser } from './session'
@@ -15,6 +15,9 @@ async function start() {
   }
   const configuration = (await response.json()) as AuthConfiguration
   const auth = configuration.enabled ? new Auth(configuration, window.location.origin) : undefined
+  // If the API refuses a token the identity provider has just issued, signing in again only brings back another token
+  // it refuses, and the browser goes back and forth between the two forever
+  let signedInJustNow = false
 
   if (auth) {
     // The hidden frame that renews tokens loads this page: it only completes the renewal
@@ -24,9 +27,8 @@ async function start() {
     }
 
     if (window.location.pathname === callbackPaths.signIn) {
-      const user = await auth.manager.signinRedirectCallback()
-      const returnTo = typeof user.state === 'string' && user.state.startsWith('/') ? user.state : '/'
-      window.history.replaceState(null, '', returnTo)
+      window.history.replaceState(null, '', await auth.completeSignIn())
+      signedInJustNow = true
     }
 
     if (!(await auth.token())) {
@@ -37,9 +39,16 @@ async function start() {
 
   const api = createApi({
     token: () => auth?.token() ?? Promise.resolve(undefined),
-    onUnauthorized: () => void auth?.signIn(window.location.pathname + window.location.search),
+    onUnauthorized: () => {
+      if (!signedInJustNow) {
+        void auth?.signIn(window.location.pathname + window.location.search)
+      }
+    },
   })
-  const user = await api.get<CurrentUser>('/api/me')
+  const user = await api.get<CurrentUser>('/api/me').catch((error: unknown) => {
+    throw signedInJustNow && error instanceof ApiError && error.status === 401 ? new Error(freshTokenRefused) : error
+  })
+  signedInJustNow = false
   setSession(configuration.enabled, user)
 
   const app = createApp(App)
