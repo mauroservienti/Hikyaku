@@ -15,6 +15,9 @@ static class HikyakuEndpointConfiguration
 {
     public const string ContractsNamespace = "ServiceControl.Contracts";
 
+    /// <summary>The log category of NServiceBus's startup diagnostics.</summary>
+    public const string StartupDiagnosticsCategory = "Hikyaku.StartupDiagnostics";
+
     /// <param name="onSentToErrorQueue">Records messages moved to the error queue, see docs/design.md section 3.6.</param>
     /// <param name="activity">Records when messages are received, for the health report (section 7.1).</param>
     /// <param name="setupOnly">For <c>--setup</c>, which creates the queues without starting the endpoint.</param>
@@ -50,6 +53,15 @@ static class HikyakuEndpointConfiguration
         }
         endpointConfiguration.LimitMessageProcessingConcurrencyTo(settings.MaximumConcurrencyLevel);
         // No auditing: processing these events must not show up in ServiceControl audit data
+
+        // The startup diagnostics go to the log, which a container collects, and not to a .diagnostics folder: the
+        // image's user can't write next to the application, and a file there would be lost with the container. At
+        // Debug, because they're about 70 KB and only support needs them: docs/deployment.md says how to see them.
+        endpointConfiguration.CustomDiagnosticsWriter((diagnostics, _) =>
+        {
+            NServiceBus.Logging.LogManager.GetLogger(StartupDiagnosticsCategory).Debug(diagnostics);
+            return Task.CompletedTask;
+        });
 
         if (activity is not null)
         {
