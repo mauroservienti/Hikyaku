@@ -37,8 +37,10 @@ Where to add them:
 Each [release](https://github.com/mauroservienti/Hikyaku/releases) publishes the image to the GitHub Container Registry, for `linux/amd64` and `linux/arm64`:
 
 ```shell
-docker pull ghcr.io/mauroservienti/hikyaku:1.0.0-beta.1
+docker pull ghcr.io/mauroservienti/hikyaku:<version>
 ```
+
+Replace `<version>` with the newest release, as the releases page lists it.
 
 | Tag | Points to |
 | --- | --- |
