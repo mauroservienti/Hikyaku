@@ -35,7 +35,8 @@ if (mode == HostingMode.Unsubscribe)
 }
 
 var storage = new StorageConnectionFactory(settings.StorageType!.Value, settings.Database.ConnectionString);
-builder.Services.AddSingleton(storage);
+// Through a factory, so the container disposes it, and its pooled connections, when Hikyaku stops
+builder.Services.AddSingleton(_ => storage);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<NotificationFactory>();
 builder.Services.AddSingleton<HandlerStorage>();

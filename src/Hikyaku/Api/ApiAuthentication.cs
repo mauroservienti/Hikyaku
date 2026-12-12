@@ -65,6 +65,8 @@ static partial class ApiAuthentication
         {
             services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 .AddJwtBearer(options => ConfigureTokenValidation(options, authentication, identityProvider));
+            services.AddSingleton<IdentityProviderDiagnostics>();
+            services.AddHostedService(provider => provider.GetRequiredService<IdentityProviderDiagnostics>());
         }
         else
         {
@@ -95,6 +97,7 @@ static partial class ApiAuthentication
                 AddUser(context, authentication);
                 return Task.CompletedTask;
             },
+            OnAuthenticationFailed = context => context.HttpContext.RequestServices.GetRequiredService<IdentityProviderDiagnostics>().Explain(context),
         };
     }
 

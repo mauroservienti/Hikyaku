@@ -3,6 +3,7 @@ using Hikyaku.Storage;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Hikyaku.ApiTests;
 
@@ -22,6 +23,7 @@ sealed class ApiHost : IAsyncDisposable
         storage = TestDatabases.Storage(engine);
         factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
+            builder.ConfigureLogging(logging => logging.AddProvider(Logs));
             builder.UseSetting("Hikyaku:TransportType", "LearningTransport");
             builder.UseSetting("Hikyaku:IncludeLearningTransport", "true");
             builder.UseSetting("Hikyaku:ConnectionString", Path.Combine(directory, "transport"));
@@ -45,6 +47,9 @@ sealed class ApiHost : IAsyncDisposable
     }
 
     public DatabaseEngine Engine { get; }
+
+    /// <summary>What Hikyaku logged.</summary>
+    public CapturedLogs Logs { get; } = new();
 
     /// <summary>Hikyaku's schema, unquoted.</summary>
     public string Schema => schema;
