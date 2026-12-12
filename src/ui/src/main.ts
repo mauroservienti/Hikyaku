@@ -24,9 +24,7 @@ async function start() {
     }
 
     if (window.location.pathname === callbackPaths.signIn) {
-      const user = await auth.manager.signinRedirectCallback()
-      const returnTo = typeof user.state === 'string' && user.state.startsWith('/') ? user.state : '/'
-      window.history.replaceState(null, '', returnTo)
+      window.history.replaceState(null, '', await auth.completeSignIn())
     }
 
     if (!(await auth.token())) {
