@@ -95,3 +95,7 @@ export class Auth {
     )
   }
 }
+
+/** Shown when the API refuses a token the identity provider has just issued. */
+export const freshTokenRefused =
+  'Hikyaku refused the access token the identity provider has just issued, so signing in again wouldn\'t help. Hikyaku\'s log says why. Often, Hikyaku accepts tokens from a different authority than the one you signed in with: see "Sign-in settings" in docs/deployment.md.'
