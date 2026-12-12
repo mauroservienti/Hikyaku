@@ -63,6 +63,8 @@ The image:
 - logs JSON to stdout, at Information and above. To see each request Hikyaku makes to ServiceControl, set `Logging__LogLevel__System.Net.Http.HttpClient=Information`;
 - keeps the Data Protection key ring in the `/keys` volume.
 
+NServiceBus's startup diagnostics, which Particular's support may ask for, go to the log at Debug. To log them, set `Logging__LogLevel__Hikyaku.StartupDiagnostics=Debug` and restart Hikyaku.
+
 ## Commands
 
 | Command | What it does | Rights it needs |
