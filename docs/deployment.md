@@ -58,7 +58,7 @@ The image:
 
 - runs as the non-root `app` user (UID 1654);
 - listens on port 8080 over HTTP: put a reverse proxy in front of it for TLS;
-- logs JSON to stdout;
+- logs JSON to stdout, at Information and above. To see each request Hikyaku makes to ServiceControl, set `Logging__LogLevel__System.Net.Http.HttpClient=Information`;
 - keeps the Data Protection key ring in the `/keys` volume.
 
 ## Commands
