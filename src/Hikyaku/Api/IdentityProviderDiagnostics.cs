@@ -94,6 +94,11 @@ sealed partial class IdentityProviderDiagnostics(IOptionsMonitor<JwtBearerOption
         }
     }
 
+    /// <summary>
+    /// Whether the caller may read the metadata and log now. Anyone can send refused tokens, as often as they like:
+    /// without a limit, each would cost a request to the identity provider and a warning in the log. Of concurrent
+    /// callers, the compare-exchange lets only one through.
+    /// </summary>
     bool TakeTurn()
     {
         var now = timeProvider.GetUtcNow().UtcTicks;
