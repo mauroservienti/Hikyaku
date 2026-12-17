@@ -18,6 +18,10 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "Microsoft.EntityFrameworkCore*"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Bcl.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "System.*"
+        update-types: ["version-update:semver-major"]
       # Npgsql moves in step with its EF Core provider, which follows .NET
       - dependency-name: "Npgsql*"
         update-types: ["version-update:semver-major"]
