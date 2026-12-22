@@ -21,7 +21,7 @@ export interface RuleRequest {
   minimumSeverity: Severity | null
 }
 
-/** The ServiceControl events Hikyaku notifies about, as in Hikyaku.Delivery.EventTypes. */
+/** The events Hikyaku notifies about, as in Hikyaku.Delivery.EventTypes: ServiceControl's, then Hikyaku's own. */
 export const eventTypes = [
   'MessageFailed',
   'MessageFailureResolvedByRetry',
@@ -33,6 +33,8 @@ export const eventTypes = [
   'HeartbeatRestored',
   'CustomCheckFailed',
   'CustomCheckSucceeded',
+  'ServiceControlUnreachable',
+  'ServiceControlRestored',
 ] as const
 
 export const severities = ['Info', 'Resolved', 'Warning', 'Error'] as const

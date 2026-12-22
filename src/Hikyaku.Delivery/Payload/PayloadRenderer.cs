@@ -39,6 +39,7 @@ public static class PayloadRenderer
             WriteIfPresent(json, "exceptionType", notification.ExceptionType);
             WriteIfPresent(json, "customCheckId", notification.CustomCheckId);
             WriteIfPresent(json, "category", notification.Category);
+            WriteIfPresent(json, "serviceControlUrl", notification.ServiceControlUrl?.AbsoluteUri);
 
             if (options.IncludeExceptionText)
             {
@@ -82,6 +83,8 @@ public static class PayloadRenderer
         nameof(MessageFailureResolvedByRetry) => $"{FailedMessage(notification)} was resolved by a retry",
         nameof(MessageFailureResolvedManually) => $"{FailedMessage(notification)} was marked as resolved",
         nameof(MessageEditedAndRetried) => $"{FailedMessage(notification)} was edited and retried",
+        EventTypes.ServiceControlUnreachable => "ServiceControl isn't answering",
+        EventTypes.ServiceControlRestored => "ServiceControl is answering again",
         _ => notification.EventType,
     };
 
