@@ -111,7 +111,7 @@ sealed partial class StateChangeNotifier(HandlerStorage storage, RuleCache rules
             await context.SendLocal(message).ConfigureAwait(false);
         }
 
-        LogNotify(logger, notification.EventType, notification.FailedMessageId ?? notification.CustomCheckId ?? notification.EndpointName, notification.NotificationId, destinations.Count);
+        LogNotify(logger, notification.EventType, notification.FailedMessageId ?? notification.CustomCheckId ?? notification.EndpointName ?? notification.ServiceControlUrl?.AbsoluteUri, notification.NotificationId, destinations.Count);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{EventType} for {Subject} is a state change: notification {NotificationId} goes to {DestinationCount} destinations")]
