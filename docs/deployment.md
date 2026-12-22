@@ -176,6 +176,22 @@ Keep the list short: anyone who can edit destinations can then make Hikyaku call
 
 Both are anonymous and return only a status. The full report, `GET /api/health-report`, and the health page in the UI need the `reader` role.
 
+## ServiceControl's own health
+
+ServiceControl monitors itself with [custom checks](https://docs.particular.net/servicecontrol/servicecontrol-instances/index.md#notifications-health-monitoring): error ingestion, failed imports, database and storage space, the Audit instances it queries, and more. It publishes them like the custom checks of any endpoint, so Hikyaku can notify about them. Add a rule to a destination with:
+
+| Field | Value |
+| --- | --- |
+| Event types | `CustomCheckFailed` and `CustomCheckSucceeded` |
+| Endpoint | `Particular.ServiceControl*` |
+
+The endpoint of these checks is the instance's name, `Particular.ServiceControl` for the Error instance by default. The Audit instance sends its checks to the Error instance, which publishes them with `Particular.ServiceControl.Audit` by default. If the instances have other names, use those.
+
+- Each check notifies when it fails, and when it passes again, not each time it runs.
+- The payload names the check in `customCheckId` and `category`. ServiceControl's explanation, `failureReason`, is only sent when the destination has *Include exception text in payloads* on.
+- When ServiceControl is down, or can't reach the transport, it publishes nothing, so these notifications can't say so. The health page shows ServiceControl as Degraded when it doesn't answer.
+- The Monitoring instance has no custom checks.
+
 ## Compose examples
 
 Each folder in [`deploy/compose`](../deploy/compose) has a `compose.yml`, an `.env.example` and a `secrets.example`:
