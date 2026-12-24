@@ -19,6 +19,7 @@ public sealed partial class SubjectStateTracker(HikyakuDbContext db, TimeProvide
     public const string FailedMessageKind = "FailedMessage";
     public const string EndpointKind = "Endpoint";
     public const string CustomCheckKind = "CustomCheck";
+    public const string ServiceControlKind = "ServiceControl";
 
     /// <summary>The rule heartbeats and custom checks share: notify when the event is newer than the last one.</summary>
     async Task<bool> TimestampedEvent(string kind, string key, string eventType, DateTimeOffset occurredAt, CancellationToken cancellationToken)
