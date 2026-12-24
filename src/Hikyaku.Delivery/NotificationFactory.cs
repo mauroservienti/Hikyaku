@@ -119,6 +119,36 @@ public sealed class NotificationFactory(TimeProvider timeProvider)
         return Received(nameof(MessageEditedAndRetried), Severity.Info) with { FailedMessageId = message.FailedMessageId };
     }
 
+    /// <param name="since">When ServiceControl stopped answering: the first check it didn't answer.</param>
+    public static Notification ServiceControlUnreachable(Uri serviceControlUrl, DateTimeOffset since)
+    {
+        ArgumentNullException.ThrowIfNull(serviceControlUrl);
+
+        return new()
+        {
+            NotificationId = Guid.NewGuid(),
+            EventType = EventTypes.ServiceControlUnreachable,
+            Severity = Severity.Error,
+            OccurredAt = since,
+            ServiceControlUrl = serviceControlUrl,
+        };
+    }
+
+    /// <param name="at">The first check ServiceControl answered again.</param>
+    public static Notification ServiceControlRestored(Uri serviceControlUrl, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(serviceControlUrl);
+
+        return new()
+        {
+            NotificationId = Guid.NewGuid(),
+            EventType = EventTypes.ServiceControlRestored,
+            Severity = Severity.Resolved,
+            OccurredAt = at,
+            ServiceControlUrl = serviceControlUrl,
+        };
+    }
+
     DateTimeOffset Now => timeProvider.GetUtcNow();
 
     Notification Endpoint(string eventType, Severity severity, DateTime occurredAt, string? endpointName, string? host, Guid hostId) => new()

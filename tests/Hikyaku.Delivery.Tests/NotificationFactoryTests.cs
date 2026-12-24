@@ -106,6 +106,29 @@ public class NotificationFactoryTests
     }
 
     [Test]
+    public void Makes_ServiceControl_unreachable_and_restored()
+    {
+        var url = new Uri("https://servicecontrol.example.com:33333/");
+        var since = Now.AddMinutes(-5);
+        var unreachable = NotificationFactory.ServiceControlUnreachable(url, since);
+        var restored = NotificationFactory.ServiceControlRestored(url, Now);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(unreachable.EventType, Is.EqualTo("ServiceControlUnreachable"));
+            Assert.That(unreachable.Severity, Is.EqualTo(Severity.Error));
+            Assert.That(unreachable.OccurredAt, Is.EqualTo(since));
+            Assert.That(unreachable.ServiceControlUrl, Is.EqualTo(url));
+            Assert.That(unreachable.EndpointName, Is.Null);
+            Assert.That(restored.EventType, Is.EqualTo("ServiceControlRestored"));
+            Assert.That(restored.Severity, Is.EqualTo(Severity.Resolved));
+            Assert.That(restored.OccurredAt, Is.EqualTo(Now));
+            Assert.That(restored.ServiceControlUrl, Is.EqualTo(url));
+            Assert.That(restored.NotificationId, Is.Not.EqualTo(unreachable.NotificationId));
+        }
+    }
+
+    [Test]
     public void Gives_each_notification_its_own_id()
     {
         var first = factory.Create(new MessageEditedAndRetried());

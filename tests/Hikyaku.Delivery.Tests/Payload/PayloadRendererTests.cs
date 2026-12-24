@@ -44,6 +44,25 @@ public class PayloadRendererTests
     }
 
     [Test]
+    public void Names_the_ServiceControl_instance_that_stopped_answering()
+    {
+        var unreachable = NotificationFactory.ServiceControlUnreachable(new Uri("https://servicecontrol.example.com:33333"), new DateTimeOffset(2026, 12, 3, 9, 41, 12, TimeSpan.Zero));
+        var payload = Parse(PayloadRenderer.Render(unreachable, new PayloadOptions(IncludeExceptionText: false, new Uri("https://servicepulse.example.com"))));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(payload.GetProperty("eventType").GetString(), Is.EqualTo("ServiceControlUnreachable"));
+            Assert.That(payload.GetProperty("severity").GetString(), Is.EqualTo("error"));
+            Assert.That(payload.GetProperty("title").GetString(), Is.EqualTo("ServiceControl isn't answering"));
+            Assert.That(payload.GetProperty("serviceControlUrl").GetString(), Is.EqualTo("https://servicecontrol.example.com:33333/"));
+            Assert.That(payload.TryGetProperty("endpointName", out _), Is.False);
+            // ServicePulse depends on the ServiceControl that's down
+            Assert.That(payload.TryGetProperty("servicePulseUrl", out _), Is.False);
+            Assert.That(Parse(PayloadRenderer.Render(Failure, new PayloadOptions(false, null))).TryGetProperty("serviceControlUrl", out _), Is.False);
+        }
+    }
+
+    [Test]
     public void Marks_test_notifications()
     {
         var options = new PayloadOptions(IncludeExceptionText: false, ServicePulseUrl: null);

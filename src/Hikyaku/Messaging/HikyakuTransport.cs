@@ -10,7 +10,7 @@ static class HikyakuTransport
     public static TransportOptions TransportOptions(this HikyakuSettings settings) =>
         new(settings.TransportType, settings.ConnectionString, settings.IncludeLearningTransport)
         {
-            SubscribedEvents = [.. EventTypes.All.Select(name => $"{HikyakuEndpointConfiguration.ContractsNamespace}.{name}")],
+            SubscribedEvents = [.. EventTypes.ServiceControl.Select(name => $"{HikyakuEndpointConfiguration.ContractsNamespace}.{name}")],
             AzureServiceBusTopology = settings.Transport.ASBS.Topology,
         };
 }
