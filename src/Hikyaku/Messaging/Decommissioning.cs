@@ -15,7 +15,7 @@ static partial class Decommissioning
 {
     /// <summary>The ServiceControl events Hikyaku subscribes to.</summary>
     public static IReadOnlyList<Type> Events { get; } =
-        [.. typeof(MessageFailed).Assembly.GetExportedTypes().Where(type => type.Namespace == HikyakuEndpointConfiguration.ContractsNamespace && EventTypes.All.Contains(type.Name))];
+        [.. typeof(MessageFailed).Assembly.GetExportedTypes().Where(type => type.Namespace == HikyakuEndpointConfiguration.ContractsNamespace && EventTypes.ServiceControl.Contains(type.Name))];
 
     /// <remarks>
     /// Talks to the transport's subscription manager directly: an endpoint would either refuse to unsubscribe

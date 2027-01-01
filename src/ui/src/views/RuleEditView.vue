@@ -101,7 +101,7 @@ async function remove() {
 
         <label for="endpoint-pattern">Endpoint</label>
         <input id="endpoint-pattern" v-model="form.endpointPattern" maxlength="200" placeholder="Any endpoint" />
-        <p class="hint muted">An exact endpoint name, or a pattern such as Sales.*</p>
+        <p class="hint muted">An exact endpoint name, or a pattern such as Sales.*. ServiceControlUnreachable and ServiceControlRestored have no endpoint, so a rule with one never matches them.</p>
         <FieldError :errors="fieldErrors" field="endpointPattern" />
 
         <label for="minimum-severity">Minimum severity</label>

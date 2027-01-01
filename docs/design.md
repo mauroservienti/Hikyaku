@@ -47,6 +47,13 @@ ServiceControl publishes NServiceBus events, defined in the [`ServiceControl.Con
 | `MessageFailureResolvedManually` | A failure is marked resolved in ServicePulse | resolved |
 | `MessageEditedAndRetried` | A message is edited and retried | info |
 
+Hikyaku adds two events of its own, for the outage ServiceControl can't report (3.7):
+
+| Event | Raised when | Severity in Hikyaku |
+| --- | --- | --- |
+| `ServiceControlUnreachable` | ServiceControl hasn't answered Hikyaku's health check for `Health.ServiceControlUnreachableAfter` | error |
+| `ServiceControlRestored` | ServiceControl answers again after `ServiceControlUnreachable` | resolved |
+
 Facts that shape the design:
 
 - **Publishing is off by default from ServiceControl 7.** `ServiceControl/EnableExternalIntegrationsPublishing` must be `true` on the Error instance and on every ingestion-only worker. A worker without it silently publishes nothing for the failures it ingests.
@@ -168,6 +175,7 @@ Notification
   CustomCheckId    string?
   Category         string?
   FailureReason    string?   (CustomCheckFailed, only forwarded if the destination allows it)
+  ServiceControlUrl Uri?    (ServiceControlUnreachable and ServiceControlRestored)
   MessageCount     int?      (archive and unarchive events)
 ```
 
@@ -694,7 +702,7 @@ Zapier works best with flat JSON, so the payload is flat. Fields that don't appl
 }
 ```
 
-`suppressedCount` appears only on a delivery that follows deliveries the destination's rate limit suppressed (3.5). Test notifications sent from the API (section 7) carry `"test": true`; real ones don't have the field. The schema is versioned. Breaking changes bump `schemaVersion`, and each destination stays pinned to the version it was created with until an admin changes it.
+`ServiceControlUnreachable` and `ServiceControlRestored` have no endpoint or host: they carry `serviceControlUrl`, the instance Hikyaku checks (`ServiceControl.Url`), and their titles are "ServiceControl isn't answering" and "ServiceControl is answering again". `suppressedCount` appears only on a delivery that follows deliveries the destination's rate limit suppressed (3.5). Test notifications sent from the API (section 7) carry `"test": true`; real ones don't have the field. The schema is versioned. Breaking changes bump `schemaVersion`, and each destination stays pinned to the version it was created with until an admin changes it.
 
 ### 6.4 ServicePulse links
 
@@ -709,6 +717,7 @@ When `ServicePulseUrl` (`HIKYAKU_SERVICEPULSEURL`) is set, every notification ca
 | `CustomCheckFailed`, `CustomCheckSucceeded` | `#/custom-checks` |
 | `FailedMessagesArchived` | `#/failed-messages/all-deleted-messages` |
 | `FailedMessagesUnArchived` | `#/failed-messages/all-failed-messages` |
+| `ServiceControlUnreachable`, `ServiceControlRestored` | none: ServicePulse depends on the ServiceControl that's down |
 
 Notes:
 

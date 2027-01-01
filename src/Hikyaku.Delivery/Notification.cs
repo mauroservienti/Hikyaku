@@ -37,6 +37,12 @@ public sealed record Notification
     /// <summary>Forwarded only when the destination allows it, see section 5.6.</summary>
     public string? FailureReason { get; init; }
 
+    /// <summary>
+    /// <see cref="EventTypes.ServiceControlUnreachable"/> and <see cref="EventTypes.ServiceControlRestored"/>: the
+    /// ServiceControl instance Hikyaku checks, <c>ServiceControl:Url</c>.
+    /// </summary>
+    public Uri? ServiceControlUrl { get; init; }
+
     /// <summary>Archive and unarchive events: how many listed messages changed state, see section 3.3.</summary>
     public int? MessageCount { get; init; }
 
