@@ -68,12 +68,13 @@ sealed class AcceptanceScenario : IAsyncDisposable
     /// Allows deliveries to the stub receiver. Without it, the SSRF guard blocks them, as it does in production.
     /// HTTP is always allowed, because the stub receiver doesn't use TLS.
     /// </param>
-    public static async Task<AcceptanceScenario> Start(DatabaseEngine engine, bool allowLoopback = true, TestTransport transport = TestTransport.Learning)
+    /// <param name="settings">More environment variables for Hikyaku, added to the scenario's own.</param>
+    public static async Task<AcceptanceScenario> Start(DatabaseEngine engine, bool allowLoopback = true, TestTransport transport = TestTransport.Learning, IReadOnlyDictionary<string, string>? settings = null)
     {
         var scenario = new AcceptanceScenario(engine, transport);
         try
         {
-            await scenario.Initialize(allowLoopback);
+            await scenario.Initialize(allowLoopback, settings);
             return scenario;
         }
         catch
@@ -83,7 +84,7 @@ sealed class AcceptanceScenario : IAsyncDisposable
         }
     }
 
-    async Task Initialize(bool allowLoopback)
+    async Task Initialize(bool allowLoopback, IReadOnlyDictionary<string, string>? settings)
     {
         Directory.CreateDirectory(TransportDirectory);
         Directory.CreateDirectory(KeysDirectory);
@@ -116,6 +117,11 @@ sealed class AcceptanceScenario : IAsyncDisposable
         if (allowLoopback)
         {
             environment["HIKYAKU_OUTBOUND_ALLOWEDNETWORKS"] = "127.0.0.1/32";
+        }
+
+        foreach (var (name, value) in settings ?? new Dictionary<string, string>())
+        {
+            environment[name] = value;
         }
 
         this.environment = environment;

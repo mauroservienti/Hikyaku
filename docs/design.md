@@ -325,6 +325,17 @@ The entries are shown on the health page (7.1). While any entry is unacknowledge
 
 If recording the entry fails too, e.g. because the database is down, the failure is logged at error level and counted in the `hikyaku.error_queue.unrecorded` metric. The health page then already shows the database as unhealthy.
 
+### 3.7 ServiceControl not answering
+
+When ServiceControl is down, it publishes nothing, so no rule can tell anyone, and its own custom checks can't either. Hikyaku notices instead: its health check (7.1) calls `ServiceControl.Url` every 30 seconds, and it raises two events of its own (section 2), delivered through the same rules, rate limits and delivery log as ServiceControl's:
+
+- **`ServiceControlUnreachable`**, once ServiceControl hasn't answered for `Health.ServiceControlUnreachableAfter` (5 minutes by default), so a restart or one slow answer doesn't notify. Its time is the first check ServiceControl didn't answer. Zero notifies at the first unanswered check.
+- **`ServiceControlRestored`**, at the first check ServiceControl answers again, only after a `ServiceControlUnreachable`.
+
+The health monitor sends its view as a local message, and a handler notifies it like any event: in the outbox transaction, compared with the last notified state, which is stored like the other subjects' (3.3), with one subject for the instance at `ServiceControl.Url`. So each state is notified once: a restart during an outage doesn't notify it again, and a restart while ServiceControl answers doesn't notify a recovery. If the message can't be sent, for example because the transport is down too, the next check tries again.
+
+Only the Error instance is checked, because it's the one Hikyaku knows. The events have no endpoint, so a rule with an endpoint pattern never matches them.
+
 ## 4. Transport and storage configuration
 
 ### 4.1 Principles
@@ -350,6 +361,7 @@ All settings can be supplied as environment variables (`HIKYAKU_` prefix, `_` se
 | `MaximumConcurrencyLevel` | `HIKYAKU_MAXIMUMCONCURRENCYLEVEL` | `4` | |
 | `Health.NoEventsWarningAfter` | `HIKYAKU_HEALTH_NOEVENTSWARNINGAFTER` | `1.00:00:00` | See 7.1 |
 | `Health.ConsecutiveFailuresWarning` | `HIKYAKU_HEALTH_CONSECUTIVEFAILURESWARNING` | `5` | See 7.1 |
+| `Health.ServiceControlUnreachableAfter` | `HIKYAKU_HEALTH_SERVICECONTROLUNREACHABLEAFTER` | `00:05:00` | How long ServiceControl may not answer before `ServiceControlUnreachable` is notified, up to a day. See 3.7 |
 | `Outbound.AllowHttp` | `HIKYAKU_OUTBOUND_ALLOWHTTP` | `false` | Allows plain HTTP destinations, for development only. See 5.5 |
 | `Outbound.AllowedNetworks` | `HIKYAKU_OUTBOUND_ALLOWEDNETWORKS` | none | Networks deliveries may reach even though they're private, in CIDR notation, separated by commas or semicolons, e.g. `10.20.0.0/16,10.30.0.0/16`. See 5.5 |
 
@@ -756,7 +768,7 @@ Orchestrator probes, anonymous and minimal: `GET /health` (liveness) and `GET /h
 | Instance | Version, uptime, transport type, endpoint name, storage type | |
 | Transport | Input queue, time of the last message received, last critical error | Unhealthy: the endpoint isn't running, or NServiceBus raised a critical error in the last 10 minutes and no message arrived since. Transports raise one when they keep failing to receive, as when the broker goes away. Degraded: an older critical error with no message since |
 | Database | Reachable, round-trip time, schema scripts up to date | Unhealthy: unreachable or scripts pending |
-| ServiceControl | Last event received, per event type; `ServiceControl.Url` reachable; error queue guard result (4.2) | Degraded: ServiceControl doesn't answer over HTTP within 5 seconds (any response counts). Not Unhealthy: Hikyaku keeps delivering, since events come through the transport. Unhealthy: the error queue tripwire fired. No event for `Health.NoEventsWarningAfter` (default 24 hours) is a notice, shown as Quiet, and doesn't change the status: it may be a configuration problem, or a system where nothing failed |
+| ServiceControl | Last event received, per event type; `ServiceControl.Url` reachable; error queue guard result (4.2) | Degraded: ServiceControl doesn't answer over HTTP within 5 seconds (any response counts); a longer outage is also notified (3.7). Not Unhealthy: Hikyaku keeps delivering, since events come through the transport. Unhealthy: the error queue tripwire fired. No event for `Health.NoEventsWarningAfter` (default 24 hours) is a notice, shown as Quiet, and doesn't change the status: it may be a configuration problem, or a system where nothing failed |
 | Deliveries | Per destination: last success, last failure, consecutive failures, counts by outcome for the last hour and 24 hours, deliveries waiting on throttling (3.5) | Degraded: a destination has `Health.ConsecutiveFailuresWarning` (default 5) consecutive failures |
 | Error queue | Unacknowledged entries in `hikyaku.error` (3.6), with a link to the list | Degraded: any unacknowledged entry |
 | Secrets | Data Protection key ring readable, time until the active key expires | Unhealthy: the key ring can't be read, so no delivery can decrypt its URL |

@@ -220,6 +220,20 @@ public class SubjectStateTrackerTests(DatabaseEngine engine)
     }
 
     [Test]
+    public async Task Notifies_ServiceControl_outages_once_and_recoveries_only_after_an_outage()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await Track(t => t.ServiceControlEvent("ServiceControlRestored", isRecovery: true, T0)), Is.False, "answering is the normal state");
+            Assert.That(await Track(t => t.ServiceControlEvent("ServiceControlUnreachable", isRecovery: false, T1)), Is.True);
+            Assert.That(await Track(t => t.ServiceControlEvent("ServiceControlUnreachable", isRecovery: false, T2)), Is.False, "reported again after a restart");
+            Assert.That(await Track(t => t.ServiceControlEvent("ServiceControlRestored", isRecovery: true, T2)), Is.True);
+            Assert.That(await Track(t => t.ServiceControlEvent("ServiceControlRestored", isRecovery: true, T2)), Is.False);
+            Assert.That(await Track(t => t.ServiceControlEvent("ServiceControlUnreachable", isRecovery: false, T2.AddMinutes(1))), Is.True, "a new outage");
+        }
+    }
+
+    [Test]
     public async Task Rolls_back_with_the_handler_transaction()
     {
         await using (var connection = await Open())

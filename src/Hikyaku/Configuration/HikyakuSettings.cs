@@ -197,6 +197,13 @@ public sealed class HealthSettings
     /// <summary>How many failed deliveries in a row to one destination before the health report is degraded.</summary>
     [Range(1, 1000)]
     public int ConsecutiveFailuresWarning { get; set; } = 5;
+
+    /// <summary>
+    /// How long ServiceControl may not answer before Hikyaku notifies <c>ServiceControlUnreachable</c>, see
+    /// docs/design.md section 3.7. Zero notifies at the first check it doesn't answer.
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:00:00", "1.00:00:00")]
+    public TimeSpan ServiceControlUnreachableAfter { get; set; } = TimeSpan.FromMinutes(5);
 }
 
 /// <summary>See docs/design.md section 5.8.</summary>

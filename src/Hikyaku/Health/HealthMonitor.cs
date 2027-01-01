@@ -24,6 +24,7 @@ sealed partial class HealthMonitor(
     IKeyManager keyManager,
     TimeProvider timeProvider,
     IHttpClientFactory httpClients,
+    ServiceControlReachability reachability,
     ILogger<HealthMonitor> logger) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
@@ -101,7 +102,13 @@ sealed partial class HealthMonitor(
         var transport = CheckTransport(lifetime.ApplicationStarted.IsCancellationRequested, settings.EndpointName, activity, now);
         var reachable = PingServiceControl(cancellationToken);
         var database = await CheckDatabase(cancellationToken).ConfigureAwait(false);
-        var serviceControl = CheckServiceControl(activity, settings.Health, settings.ServiceControl.Url, now, await reachable.ConfigureAwait(false));
+        var answered = await reachable.ConfigureAwait(false);
+        if (answered is { } answer && settings.ServiceControl.Url is { } url)
+        {
+            await reachability.Observe(url, answer, now, cancellationToken).ConfigureAwait(false);
+        }
+
+        var serviceControl = CheckServiceControl(activity, settings.Health, settings.ServiceControl.Url, now, answered);
         var deliveries = await Guard(() => CheckDeliveries(now, cancellationToken), status => new DeliveriesCheck(status, "The deliveries couldn't be read from the database.", settings.Health.ConsecutiveFailuresWarning, [])).ConfigureAwait(false);
         var errorQueue = await Guard(() => CheckErrorQueue(cancellationToken), status => new ErrorQueueCheck(status, "The error-queue entries couldn't be read from the database.", 0)).ConfigureAwait(false);
         var secrets = CheckSecrets(now);

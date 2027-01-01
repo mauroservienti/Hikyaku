@@ -189,8 +189,14 @@ The endpoint of these checks is the instance's name, `Particular.ServiceControl`
 
 - Each check notifies when it fails, and when it passes again, not each time it runs.
 - The payload names the check in `customCheckId` and `category`. ServiceControl's explanation, `failureReason`, is only sent when the destination has *Include exception text in payloads* on.
-- When ServiceControl is down, or can't reach the transport, it publishes nothing, so these notifications can't say so. The health page shows ServiceControl as Degraded when it doesn't answer.
 - The Monitoring instance has no custom checks.
+
+When ServiceControl is down, it publishes nothing, so these notifications can't say so. Hikyaku tells you instead, with two events of its own:
+
+- `ServiceControlUnreachable`, once ServiceControl hasn't answered Hikyaku's health check for 5 minutes. Change the delay with `HIKYAKU_HEALTH_SERVICECONTROLUNREACHABLEAFTER`, such as `00:10:00`; `00:00:00` notifies at the first check it doesn't answer, every 30 seconds.
+- `ServiceControlRestored`, when it answers again.
+
+They have no endpoint, so add them to a rule without one, not to the `Particular.ServiceControl*` rule above. Their payload names the instance in `serviceControlUrl`. Hikyaku checks the Error instance at `HIKYAKU_SERVICECONTROL_URL` only.
 
 ## Compose examples
 
